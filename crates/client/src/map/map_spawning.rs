@@ -189,7 +189,7 @@ fn spawn_map(
                 hex,
                 tile_data,
                 tile_parent,
-                &fluid,
+                fluid,
                 fluid_data,
             )
             .into()

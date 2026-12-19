@@ -35,32 +35,32 @@ impl From<&Fluid> for FluidV1 {
     }
 }
 
-impl Into<GameMap> for GameMapV1 {
-    fn into(self) -> GameMap {
+impl From<GameMapV1> for GameMap {
+    fn from(value: GameMapV1) -> Self {
         GameMap {
-            radius: self.radius,
-            tiles: HexagonalMap::new(Hex::ZERO, self.radius as u32, |x| {
-                self.tiles.get(x).unwrap().into()
+            radius: value.radius,
+            tiles: HexagonalMap::new(Hex::ZERO, value.radius as u32, |x| {
+                value.tiles.get(x).unwrap().into()
             }),
         }
     }
 }
 
-impl Into<TileData> for &TileDataV1 {
-    fn into(self) -> TileData {
+impl From<&TileDataV1> for TileData {
+    fn from(value: &TileDataV1) -> Self {
         TileData {
-            height: self.height,
-            fluid: self.fluid.clone().map(|x| x.into()),
-            surface: self.surface,
+            height: value.height,
+            fluid: value.fluid.clone().map(|x| x.into()),
+            surface: value.surface,
         }
     }
 }
 
-impl Into<Fluid> for FluidV1 {
-    fn into(self) -> Fluid {
+impl From<FluidV1> for Fluid {
+    fn from(value: FluidV1) -> Self {
         Fluid {
-            kind: self.kind,
-            height: self.height,
+            kind: value.kind,
+            height: value.height,
         }
     }
 }

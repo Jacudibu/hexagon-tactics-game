@@ -26,7 +26,7 @@ pub fn on_tile_clicked(
         tiles.push(x.tile);
     }
 
-    debug_assert!(tiles.len() > 0);
+    debug_assert!(!tiles.is_empty());
 
     let selected_tiles = SelectedTiles { tiles };
     commands.insert_resource(selected_tiles);

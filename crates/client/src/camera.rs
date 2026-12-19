@@ -29,7 +29,7 @@ fn setup(mut commands: Commands) {
             ..Default::default()
         },
         MainCamera {},
-        MeshPickingCamera::default(),
+        MeshPickingCamera,
     ));
 }
 
