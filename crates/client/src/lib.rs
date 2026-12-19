@@ -1,4 +1,5 @@
 mod camera;
+mod data;
 mod load;
 mod main_menu;
 mod map;
@@ -6,13 +7,13 @@ mod map_editor;
 mod ui;
 
 use crate::camera::CameraPlugin;
+use crate::data::DataPlugin;
 use crate::load::LoadPlugin;
 use crate::main_menu::MainMenuPlugin;
 use crate::map::MapPlugin;
 use crate::map_editor::MapEditorPlugin;
 use crate::ui::GuiSettingsPlugin;
 use bevy::prelude::*;
-use data::DataPlugin;
 
 pub fn create_client_app() -> App {
     let mut app = App::new();

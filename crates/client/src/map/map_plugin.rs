@@ -19,13 +19,13 @@ use crate::map::MapState;
 /// - [MapState] keeps track of whether a map is currently being spawned in, fully active or despawning.
 ///
 /// ### Plugin Interaction
-/// - New [types::GameMap]s may be spawned by sending a [LoadMapCommand] message.
-/// - An existing [types::GameMap] may be despawned by sending an [UnloadMapCommand] message.
-/// - Tiles of the active [types::GameMap] may be manipulated by sending a [TileChangeRequest]
+/// - New [simulation::GameMap]s may be spawned by sending a [LoadMapCommand] message.
+/// - An existing [simulation::GameMap] may be despawned by sending an [UnloadMapCommand] message.
+/// - Tiles of the active [simulation::GameMap] may be manipulated by sending a [TileChangeRequest]
 /// - Insert or Remove [map_highlighting] resources to have certain tiles highlighted.
 ///
 /// ### Limitations:
-/// -  Since it is registered as a resource, only one [types::GameMap] may exist at once.
+/// -  Since it is registered as a resource, only one [simulation::GameMap] may exist at once.
 pub struct MapPlugin;
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {

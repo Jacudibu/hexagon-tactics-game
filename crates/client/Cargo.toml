@@ -6,9 +6,10 @@ version.workspace = true
 [dependencies]
 bevy.workspace = true
 bevy_rts_camera.workspace = true
-hexx.workspace = true
+hexx = { workspace = true, features = ["mesh", "grid"] }
+leafwing_manifest.workspace = true
+serde.workspace = true
 
 # internal dependencies
-data.workspace = true
 persistence.workspace = true
-types = { workspace = true, features = ["bevy"] }
+simulation = { workspace = true, features = ["bevy"] }

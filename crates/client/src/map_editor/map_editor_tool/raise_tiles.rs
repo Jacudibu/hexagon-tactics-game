@@ -8,7 +8,7 @@ use crate::map_editor::map_editor_tool::{
     MapEditorTool, SelectedTiles, lower_tiles, register_tool,
 };
 use bevy::prelude::*;
-use types::{GameMap, Hex};
+use simulation::{GameMap, Hex};
 
 #[derive(Message, Clone)]
 pub struct RaiseTiles {

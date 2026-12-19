@@ -1,6 +1,6 @@
 use crate::AppState;
 use bevy::prelude::*;
-use types::*;
+use simulation::Hex;
 
 pub mod lower_tiles;
 pub mod paint_tiles;

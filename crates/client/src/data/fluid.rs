@@ -1,27 +1,28 @@
-use crate::manifests::{RawMaterial, parse_raw_material};
+use super::manifests::{RawMaterial, parse_raw_material};
 use bevy::pbr::StandardMaterial;
 use bevy::prelude::*;
-use leafwing_manifest::identifier::Id;
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
+use simulation::{Definitions, FluidData, Id};
 use std::collections::HashMap;
 
+/// How a [FluidData] looks.
 #[derive(Debug)]
-pub struct FluidData {
-    pub name: String,
-    pub description: String,
+pub struct FluidLook {
     pub top: Handle<StandardMaterial>,
 }
 
 #[derive(Debug, Resource)]
 pub struct FluidDataManifest {
-    pub items: HashMap<Id<FluidData>, FluidData>,
+    pub definitions: Definitions<FluidData>,
+    pub looks: HashMap<Id<FluidData>, FluidLook>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct RawFluid {
     name: String,
     description: String,
+    blocks_movement: bool,
     top: RawMaterial,
 }
 
@@ -33,7 +34,7 @@ pub struct RawFluidManifest {
 impl Manifest for FluidDataManifest {
     type RawManifest = RawFluidManifest;
     type RawItem = RawFluid;
-    type Item = FluidData;
+    type Item = FluidLook;
     type ConversionError = std::convert::Infallible;
 
     const FORMAT: ManifestFormat = ManifestFormat::Ron;
@@ -42,26 +43,32 @@ impl Manifest for FluidDataManifest {
         raw_manifest: Self::RawManifest,
         world: &mut World,
     ) -> Result<Self, Self::ConversionError> {
-        let items: HashMap<_, _> = raw_manifest
-            .items
-            .into_iter()
-            .map(|raw| {
-                let id = Id::from_name(&raw.name);
+        let mut definitions = Definitions::default();
+        let mut looks = HashMap::new();
 
-                let item = Self::Item {
+        for raw in raw_manifest.items {
+            let id = Id::from_name(&raw.name);
+
+            looks.insert(
+                id,
+                FluidLook {
+                    top: parse_raw_material(raw.top, world),
+                },
+            );
+            definitions.insert(
+                id,
+                FluidData {
                     name: raw.name,
                     description: raw.description,
-                    top: parse_raw_material(raw.top, world),
-                };
+                    blocks_movement: raw.blocks_movement,
+                },
+            );
+        }
 
-                (id, item)
-            })
-            .collect();
-
-        Ok(Self { items })
+        Ok(Self { definitions, looks })
     }
 
-    fn get(&self, id: Id<Self::Item>) -> Option<&Self::Item> {
-        self.items.get(&id)
+    fn get(&self, id: leafwing_manifest::identifier::Id<Self::Item>) -> Option<&Self::Item> {
+        self.looks.get(&Id::from_raw(id.raw()))
     }
 }

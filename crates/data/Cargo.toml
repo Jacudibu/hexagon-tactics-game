@@ -1,9 +1,0 @@
-[package]
-name = "data"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-bevy = { workspace = true }
-leafwing_manifest = { workspace = true }
-serde = { workspace = true }

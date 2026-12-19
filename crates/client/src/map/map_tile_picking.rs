@@ -1,7 +1,7 @@
 use crate::map::map_spawning::HexagonMeshComponent;
 use bevy::picking::pointer::PointerInteraction;
 use bevy::prelude::*;
-use types::Hex;
+use simulation::Hex;
 
 pub struct MapTilePickingPlugin;
 impl Plugin for MapTilePickingPlugin {

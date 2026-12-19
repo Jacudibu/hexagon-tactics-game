@@ -5,7 +5,7 @@ use crate::map::{
 use bevy::prelude::*;
 use hexx::storage::HexStore;
 use hexx::{GridVertex, HexLayout};
-use types::GameMap;
+use simulation::GameMap;
 // TODO: Ideally, this should just be a shader, but this is quick and dirty
 
 pub(in crate::map) struct MapGizmosPlugin;

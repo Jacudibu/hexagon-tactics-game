@@ -3,15 +3,16 @@ name = "simulation"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# Enables Bevy derive macros on certain structs to avoid creating wrappers for each of them
+bevy = ["dep:bevy_ecs"]
+test_helpers = []
+
 [dependencies]
-hexx.workspace = true
-tracing.workspace = true
-
-# internal dependencies
-data.workspace = true
-types.workspace = true
-
+bevy_ecs = { workspace = true, optional = true }
+hexx = { workspace = true, features = ["algorithms"] }
+serde.workspace = true
 
 [dev-dependencies]
 pretty_assertions.workspace = true
-rstest.workspace = true
+ron.workspace = true

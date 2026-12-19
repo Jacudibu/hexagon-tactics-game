@@ -1,6 +1,6 @@
-use data::{FluidData, Id, TileSurfaceData};
 use hexx::storage::HexagonalMap;
 use serde::{Deserialize, Serialize};
+use simulation::{FluidData, Id, TileSurfaceData};
 
 #[derive(Serialize, Deserialize)]
 pub struct GameMapV1 {

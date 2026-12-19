@@ -3,7 +3,7 @@ use crate::map::map_highlighting::HighlightedTiles;
 use bevy::asset::Handle;
 use bevy::pbr::StandardMaterial;
 use bevy::prelude::{Component, Resource};
-use types::Hex;
+use simulation::Hex;
 
 #[derive(Component, Default)]
 pub struct PathHighlightMarker;

@@ -1,7 +1,7 @@
 use crate::data::latest::*;
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
-use types::*;
+use simulation::{Fluid, GameMap, TileData};
 
 impl From<&GameMap> for GameMapV1 {
     fn from(value: &GameMap) -> Self {

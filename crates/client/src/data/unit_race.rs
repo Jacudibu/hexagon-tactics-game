@@ -1,18 +1,11 @@
 use bevy::prelude::{Asset, Resource, TypePath, World};
-use leafwing_manifest::identifier::Id;
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use simulation::{Definitions, Id, UnitRace};
 
-#[derive(Debug, PartialEq)]
-pub struct UnitRace {
-    pub name: String,
-    pub description: String,
-}
-
-#[derive(Debug, Resource, PartialEq)]
+#[derive(Debug, Resource)]
 pub struct UnitRaceManifest {
-    pub items: HashMap<Id<UnitRace>, UnitRace>,
+    pub definitions: Definitions<UnitRace>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -38,25 +31,23 @@ impl Manifest for UnitRaceManifest {
         raw_manifest: Self::RawManifest,
         _world: &mut World,
     ) -> Result<Self, Self::ConversionError> {
-        let items: HashMap<_, _> = raw_manifest
+        let definitions = raw_manifest
             .items
             .into_iter()
             .map(|raw| {
                 let id = Id::from_name(&raw.name);
-
-                let item = Self::Item {
+                let definition = UnitRace {
                     name: raw.name,
                     description: raw.description,
                 };
-
-                (id, item)
+                (id, definition)
             })
             .collect();
 
-        Ok(Self { items })
+        Ok(Self { definitions })
     }
 
-    fn get(&self, id: Id<Self::Item>) -> Option<&Self::Item> {
-        self.items.get(&id)
+    fn get(&self, id: leafwing_manifest::identifier::Id<Self::Item>) -> Option<&Self::Item> {
+        self.definitions.get(Id::from_raw(id.raw()))
     }
 }

@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 
-use data::required_constants::FLUID_LAVA;
-use types::{GameMap, Hex, TileData};
+use crate::{Definitions, FluidData, GameMap, Hex, TileData};
 
 pub struct FindPathParams {
     pub max_distance: u8,
@@ -14,33 +13,56 @@ pub struct PathData {
 }
 
 #[must_use]
-pub fn find_path(map: &GameMap, from: Hex, to: Hex, params: FindPathParams) -> Option<PathData> {
+pub fn find_path(
+    map: &GameMap,
+    fluids: &Definitions<FluidData>,
+    from: Hex,
+    to: Hex,
+    params: FindPathParams,
+) -> Option<PathData> {
     if (params.max_distance as u32) < from.unsigned_distance_to(to) {
         return None;
     }
 
-    let result = hexx::algorithms::a_star(from, to, |from, to| cost(from, to, map, &params))?;
+    let result =
+        hexx::algorithms::a_star(from, to, |from, to| cost(from, to, map, fluids, &params))?;
 
     PathData { path: result }.into()
 }
 
 #[must_use]
-fn cost(from: Hex, to: Hex, map: &GameMap, params: &FindPathParams) -> Option<u32> {
+fn cost(
+    from: Hex,
+    to: Hex,
+    map: &GameMap,
+    fluids: &Definitions<FluidData>,
+    params: &FindPathParams,
+) -> Option<u32> {
     cost_inner(
         map.get_tile_unchecked(from),
         map.get_tile_unchecked(to),
+        fluids,
         params,
     )
 }
 
 #[must_use]
-fn cost_inner(from: &TileData, to: &TileData, params: &FindPathParams) -> Option<u32> {
+fn cost_inner(
+    from: &TileData,
+    to: &TileData,
+    fluids: &Definitions<FluidData>,
+    params: &FindPathParams,
+) -> Option<u32> {
     if to.height == 0 {
         return None;
     }
 
     if let Some(fluid) = &to.fluid {
-        if fluid.kind == FLUID_LAVA {
+        // A fluid without a definition is treated as blocking.
+        let blocks_movement = fluids
+            .get(fluid.kind)
+            .is_none_or(|definition| definition.blocks_movement);
+        if blocks_movement {
             return None;
         }
 
@@ -59,12 +81,28 @@ fn cost_inner(from: &TileData, to: &TileData, params: &FindPathParams) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use data::required_constants::{FLUID_LAVA, FLUID_WATER};
-    use data::{Id, TileSurfaceData, required_constants};
+    use crate::{Fluid, Id, TileSurfaceData, required_constants};
     use pretty_assertions::assert_eq;
-    use types::Fluid;
 
     const TILE_GRASS: Id<TileSurfaceData> = required_constants::SURFACE_GRASS;
+    const FLUID_WATER: Id<FluidData> = Id::from_name("Water");
+    const FLUID_LAVA: Id<FluidData> = Id::from_name("Lava");
+    const FLUID_UNDEFINED: Id<FluidData> = Id::from_name("Undefined");
+
+    #[must_use]
+    fn fluids() -> Definitions<FluidData> {
+        [(FLUID_WATER, "Water", false), (FLUID_LAVA, "Lava", true)]
+            .into_iter()
+            .map(|(id, name, blocks_movement)| {
+                let definition = FluidData {
+                    name: name.to_string(),
+                    description: String::new(),
+                    blocks_movement,
+                };
+                (id, definition)
+            })
+            .collect()
+    }
 
     #[must_use]
     fn tile(height: u8, surface: Id<TileSurfaceData>, fluid: Option<Fluid>) -> TileData {
@@ -90,7 +128,7 @@ mod tests {
         let to = tile(1, TILE_GRASS, None);
         let params = params(0, 0);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
         assert_eq!(Some(1), result);
     }
 
@@ -100,7 +138,7 @@ mod tests {
         let to = tile(0, TILE_GRASS, None);
         let params = params(10, 10);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
         assert_eq!(None, result);
     }
 
@@ -110,7 +148,7 @@ mod tests {
         let to = tile(2, TILE_GRASS, None);
         let params = params(1, 1);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
         assert_eq!(Some(1), result);
     }
 
@@ -120,7 +158,7 @@ mod tests {
         let to = tile(3, TILE_GRASS, None);
         let params = params(1, 1);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
         assert_eq!(None, result);
     }
 
@@ -139,7 +177,7 @@ mod tests {
 
         let params = params(10, 1);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
 
         assert_eq!(Some(1), result);
     }
@@ -152,14 +190,14 @@ mod tests {
             TILE_GRASS,
             Fluid {
                 height: 2,
-                kind: FLUID_LAVA,
+                kind: FLUID_WATER,
             }
             .into(),
         );
 
         let params = params(10, 1);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
         assert_eq!(None, result);
     }
 
@@ -177,7 +215,25 @@ mod tests {
         );
         let params = params(10, 10);
 
-        let result = cost_inner(&from, &to, &params);
+        let result = cost_inner(&from, &to, &fluids(), &params);
+        assert_eq!(None, result);
+    }
+
+    #[test]
+    fn traversing_undefined_fluid_fails() {
+        let from = tile(2, TILE_GRASS, None);
+        let to = tile(
+            1,
+            TILE_GRASS,
+            Fluid {
+                height: 1,
+                kind: FLUID_UNDEFINED,
+            }
+            .into(),
+        );
+        let params = params(10, 10);
+
+        let result = cost_inner(&from, &to, &fluids(), &params);
         assert_eq!(None, result);
     }
 }

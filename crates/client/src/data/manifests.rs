@@ -1,5 +1,4 @@
-use crate::TileSurfaceDataManifest;
-use crate::manifests::fluid::FluidDataManifest;
+use super::{FluidDataManifest, TileSurfaceDataManifest};
 use bevy::asset::{AssetServer, Assets, Handle};
 use bevy::color::{Color, LinearRgba, Srgba};
 use bevy::ecs::system::{SystemParam, SystemState};
@@ -8,9 +7,6 @@ use bevy::pbr::StandardMaterial;
 use bevy::prelude::{AlphaMode, Res, ResMut, World};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-
-pub mod fluid;
-pub mod tile_surface;
 
 #[derive(SystemParam)]
 pub struct AllDataManifests<'w> {

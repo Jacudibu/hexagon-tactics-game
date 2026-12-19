@@ -3,7 +3,7 @@ use bevy::log::error;
 use bevy::prelude::{Message, MessageWriter, PopulatedMessageReader, ResMut};
 use hexx::Hex;
 use hexx::storage::HexStore;
-use types::{GameMap, TileData};
+use simulation::{GameMap, TileData};
 
 /// Command message used to request changes to the [GameMap].
 #[derive(Message)]

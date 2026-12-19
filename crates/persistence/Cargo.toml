@@ -9,6 +9,5 @@ ron = { workspace = true }
 serde = { workspace = true }
 log = { workspace = true }
 
-# Internal crates. Ideally, we should only ever require common dumb stuff in here.
-data = { workspace = true }
-types = { workspace = true }
+# Internal crates
+simulation = { workspace = true }

@@ -1,9 +1,9 @@
 use crate::data::latest::GameMapV1;
+use simulation::GameMap;
 use std::fmt;
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
-use types::GameMap;
 
 mod data;
 mod latest_conversion;

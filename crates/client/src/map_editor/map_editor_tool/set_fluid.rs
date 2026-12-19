@@ -5,8 +5,7 @@ use crate::map_editor::map_editor_history::{
 };
 use crate::map_editor::map_editor_tool::{MapEditorTool, SelectedTiles, register_tool};
 use bevy::prelude::*;
-use data::{FluidData, Id};
-use types::{Fluid, GameMap, Hex, TileData};
+use simulation::{Fluid, FluidData, GameMap, Hex, Id, TileData};
 
 #[derive(Message, Clone)]
 pub struct SetFluid {
