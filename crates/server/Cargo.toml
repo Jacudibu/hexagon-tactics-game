@@ -1,0 +1,15 @@
+[package]
+name = "server"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+bevy.workspace = true
+hexx.workspace = true
+
+# internal dependencies
+data.workspace = true
+persistence.workspace = true
+protocol.workspace = true
+simulation.workspace = true
+types = { workspace = true, features = ["bevy"] }

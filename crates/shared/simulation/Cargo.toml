@@ -1,0 +1,17 @@
+[package]
+name = "simulation"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hexx.workspace = true
+tracing.workspace = true
+
+# internal dependencies
+data.workspace = true
+types.workspace = true
+
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+rstest.workspace = true

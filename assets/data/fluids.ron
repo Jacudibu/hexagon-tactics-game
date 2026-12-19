@@ -1,0 +1,26 @@
+/* @[RawFluidManifest] */
+(
+    items: [
+        (
+            name: "Water",
+            description: "Precious H2O.",
+            top: (
+                base_color: Rgba(0.0, 0.5, 1.0, 0.5),
+                alpha_mode: Blend,
+                reflectance: 0.2,
+                perceptual_roughness: 0.7,
+            ),
+        ),
+        (
+            name: "Lava",
+            description: "Molten Rock.",
+            top: (
+                base_color: Rgba(1.0, 0.3, 0.3, 0.5),
+                alpha_mode: Blend,
+                reflectance: 0.2,
+                perceptual_roughness: 0.7,
+                emissive: Rgba(2.0, 0.3, 0.3, 0.5),
+            ),
+        ),
+    ]
+)

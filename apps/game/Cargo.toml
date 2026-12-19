@@ -1,0 +1,9 @@
+[package]
+name = "game"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+# Internal dependencies
+client.workspace = true
+server.workspace = true

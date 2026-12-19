@@ -1,0 +1,49 @@
+mod map_change_tiles;
+mod map_gizmos;
+mod map_highlighting;
+mod map_plugin;
+mod map_spawning;
+mod map_tile_picking;
+
+use bevy::prelude::{States, Vec2};
+use hexx::{HexLayout, HexOrientation};
+pub use map_plugin::MapPlugin;
+
+pub const METERS_PER_TILE_HEIGHT_UNIT: f32 = 0.5;
+pub const MAX_HEIGHT: u8 = 30;
+
+pub const HEX_LAYOUT: HexLayout = HexLayout {
+    scale: Vec2::splat(1.0),
+    origin: Vec2::ZERO,
+    orientation: HexOrientation::Pointy,
+};
+
+#[must_use]
+pub fn calculate_tile_height(tile_height: u8) -> f32 {
+    tile_height as f32 * METERS_PER_TILE_HEIGHT_UNIT
+}
+
+#[must_use]
+pub fn calculate_fluid_height(tile_height: u8, fluid_height: u8) -> f32 {
+    ((tile_height + fluid_height) as f32 - 0.2) * METERS_PER_TILE_HEIGHT_UNIT
+}
+
+pub use map_spawning::{LoadMapCommand, UnloadMapCommand};
+pub use map_tile_picking::CursorOnTile;
+pub use map_tile_picking::OnTileClicked;
+
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash, States)]
+pub enum MapState {
+    /// No map has been loaded.
+    #[default]
+    Unloaded,
+
+    /// A map is currently being despawned. Right now, this state resolves within a frame.
+    Despawning,
+
+    /// A map is in the process of spawning. Right now, this state resolves within a frame.
+    Spawning,
+
+    /// A map has been fully spawned and is ready to be used.
+    Ready,
+}

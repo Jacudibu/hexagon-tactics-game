@@ -1,0 +1,9 @@
+# Configuration file for ron-lsp
+
+[[types]]
+glob = "**/*.map.ron"
+type = "GameMap"
+
+[[types]]
+glob = "**/*.race.ron"
+type = "RawUnitRace"

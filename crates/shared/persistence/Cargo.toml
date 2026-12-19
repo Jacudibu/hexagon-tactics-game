@@ -1,0 +1,14 @@
+[package]
+name = "persistence"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+hexx = { workspace = true }
+ron = { workspace = true }
+serde = { workspace = true }
+log = { workspace = true }
+
+# Internal creates. Ideally, we should only ever require common dumb stuff in here.
+data = { workspace = true }
+types = { workspace = true }

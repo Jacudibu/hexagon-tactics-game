@@ -1,0 +1,730 @@
+(
+    radius: 5,
+    tiles: (
+        inner: [
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 821675302,
+                    ),
+                    fluid: Some((
+                        height: 1,
+                        kind: (
+                            value: 922924704,
+                        ),
+                    )),
+                ),
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 2,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+            [
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+                (
+                    height: 1,
+                    surface: (
+                        value: 932846977,
+                    ),
+                    fluid: None,
+                ),
+            ],
+        ],
+        meta: (
+            bounds: (
+                center: (
+                    x: 0,
+                    y: 0,
+                ),
+                radius: 5,
+            ),
+        ),
+    ),
+)

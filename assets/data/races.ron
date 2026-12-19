@@ -1,0 +1,13 @@
+/* @[RawUnitRaceManifest] */
+(
+    items: [
+        (
+            name: "hooman",
+            description: "some generic description",
+        ),
+        (
+            name: "birb",
+            description: "some fancy birb-thing"
+        ),
+    ]
+)

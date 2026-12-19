@@ -1,0 +1,35 @@
+/* @[RawTileSurfaceManifest] */
+(
+    items: [
+        (
+            name: "Grass",
+            description: "A patch of grass.",
+            top: (
+                base_color_texture: Some("textures/grass_top.png"),
+                reflectance: Some(0.2),
+                perceptual_roughness: Some(0.7),
+            ),
+            side: (
+                base_color_texture: Some("textures/grass_side.png"),
+                reflectance: Some(0.2),
+                perceptual_roughness: Some(0.7),
+            ),
+        ),
+        (
+            name: "Stone",
+            description: "A rocky surface.",
+            top: (
+                base_color: Rgb(0.5019608, 0.5019608, 0.5019608),
+                base_color_texture: Some("textures/white_with_highlights_32px.png"),
+                reflectance: Some(0.2),
+                perceptual_roughness: Some(0.7),
+            ),
+            side: (
+                base_color: Rgb(0.5019608, 0.5019608, 0.5019608),
+                base_color_texture: Some("textures/white_with_highlights_16px.png"),
+                reflectance: Some(0.2),
+                perceptual_roughness: Some(0.7),
+            ),
+        ),
+    ]
+)
