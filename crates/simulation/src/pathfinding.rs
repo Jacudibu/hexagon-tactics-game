@@ -38,10 +38,10 @@ fn cost_inner(from: &TileData, to: &TileData, params: &FindPathParams) -> Option
         return None;
     }
 
-    if let Some(fluid) = &to.fluid {
-        if params.max_fluid_height < fluid.height {
-            return None;
-        }
+    if let Some(fluid) = &to.fluid
+        && params.max_fluid_height < fluid.height
+    {
+        return None;
     }
 
     if params.max_jump < from.height.abs_diff(to.height) {
