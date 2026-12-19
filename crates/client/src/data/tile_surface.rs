@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 use simulation::{Definitions, Id, TileSurfaceData};
 use std::collections::HashMap;
 
-/// How a [TileSurfaceData] looks.
+/// The visuals of a [TileSurfaceData].
 #[derive(Debug)]
-pub struct TileSurfaceLook {
+pub struct TileSurfaceVisuals {
     pub top: Handle<StandardMaterial>,
     pub side: Handle<StandardMaterial>,
 }
@@ -16,7 +16,7 @@ pub struct TileSurfaceLook {
 #[derive(Debug, Resource)]
 pub struct TileSurfaceDataManifest {
     pub definitions: Definitions<TileSurfaceData>,
-    pub looks: HashMap<Id<TileSurfaceData>, TileSurfaceLook>,
+    pub visuals: HashMap<Id<TileSurfaceData>, TileSurfaceVisuals>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -35,7 +35,7 @@ pub struct RawTileSurfaceManifest {
 impl Manifest for TileSurfaceDataManifest {
     type RawManifest = RawTileSurfaceManifest;
     type RawItem = RawTileSurface;
-    type Item = TileSurfaceLook;
+    type Item = TileSurfaceVisuals;
     type ConversionError = std::convert::Infallible;
 
     const FORMAT: ManifestFormat = ManifestFormat::Ron;
@@ -45,14 +45,14 @@ impl Manifest for TileSurfaceDataManifest {
         world: &mut World,
     ) -> Result<Self, Self::ConversionError> {
         let mut definitions = Definitions::default();
-        let mut looks = HashMap::new();
+        let mut visuals = HashMap::new();
 
         for raw in raw_manifest.items {
             let id = Id::from_name(&raw.name);
 
-            looks.insert(
+            visuals.insert(
                 id,
-                TileSurfaceLook {
+                TileSurfaceVisuals {
                     top: parse_raw_material(raw.top, world),
                     side: parse_raw_material(raw.side, world),
                 },
@@ -66,10 +66,13 @@ impl Manifest for TileSurfaceDataManifest {
             );
         }
 
-        Ok(Self { definitions, looks })
+        Ok(Self {
+            definitions,
+            visuals,
+        })
     }
 
     fn get(&self, id: leafwing_manifest::identifier::Id<Self::Item>) -> Option<&Self::Item> {
-        self.looks.get(&Id::from_raw(id.raw()))
+        self.visuals.get(&Id::from_raw(id.raw()))
     }
 }

@@ -1,7 +1,7 @@
 //! Loads the data files from disk.
 //!
 //! What things do is handed to the rules as [simulation::Definitions].
-//! How things look, such as materials, stays here.
+//! Visuals, such as materials, stay here.
 
 use bevy::app::App;
 use bevy::prelude::{AppExtStates, Plugin};
@@ -14,9 +14,9 @@ mod unit_race;
 
 use leafwing_manifest::asset_state::SimpleAssetState;
 
-pub use fluid::{FluidDataManifest, FluidLook};
+pub use fluid::{FluidDataManifest, FluidVisuals};
 pub use manifests::AllDataManifests;
-pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceLook};
+pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceVisuals};
 pub use unit_race::UnitRaceManifest;
 
 pub struct DataPlugin;

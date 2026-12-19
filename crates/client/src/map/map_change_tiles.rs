@@ -1,4 +1,4 @@
-use crate::data::{AllDataManifests, FluidDataManifest, TileSurfaceLook};
+use crate::data::{AllDataManifests, FluidDataManifest, TileSurfaceVisuals};
 use crate::load::HexagonMeshes;
 use crate::map;
 use crate::map::map_spawning::{HexagonMeshComponent, MapTileEntities, MapTileEntityBundle};
@@ -24,7 +24,8 @@ fn update_tile_entity(
 ) {
     for change_request in change_requests.read() {
         if let Some(entities) = tile_entities.entities.get_mut(&change_request.hex) {
-            let Some(surface_data) = data.tiles.looks.get(&change_request.new_data.surface) else {
+            let Some(surface_data) = data.tiles.visuals.get(&change_request.new_data.surface)
+            else {
                 error!(
                     "Failed to edit tile: Was unable to find a tile surface with id {:?}.",
                     change_request.new_data.surface
@@ -66,7 +67,7 @@ fn update_tile_entity(
                 if let Some(neighbor_data) = map.get_tile(neighbor)
                     && let Some(neighbor_entities) = tile_entities.entities.get_mut(&neighbor)
                 {
-                    let Some(surface_data) = data.tiles.looks.get(&neighbor_data.surface) else {
+                    let Some(surface_data) = data.tiles.visuals.get(&neighbor_data.surface) else {
                         error!(
                             "Failed to spawn tile: Was unable to find a tile surface with id {:?}.",
                             change_request.new_data.surface
@@ -98,7 +99,7 @@ fn update_sides(
     commands: &mut Commands,
     map: &GameMap,
     meshes: &HexagonMeshes,
-    surface: &TileSurfaceLook,
+    surface: &TileSurfaceVisuals,
     hex: &Hex,
     new_tile_data: &TileData,
     entities: &mut MapTileEntityBundle,
@@ -143,7 +144,7 @@ fn update_sides(
 
 fn update_top(
     commands: &mut Commands,
-    surface_data: &TileSurfaceLook,
+    surface_data: &TileSurfaceVisuals,
     tile_transforms: &mut Query<&mut Transform, With<HexagonMeshComponent>>,
     hex: &Hex,
     tile_data: &TileData,
@@ -169,7 +170,7 @@ fn update_fluid(
     entities: &mut MapTileEntityBundle,
 ) {
     if let Some(fluid) = &tile_data.fluid {
-        let Some(fluid_data) = fluid_manifest.looks.get(&fluid.kind) else {
+        let Some(fluid_data) = fluid_manifest.visuals.get(&fluid.kind) else {
             error!(
                 "Unable to find a fluid with id {:?} for tile {hex:?}",
                 fluid.kind

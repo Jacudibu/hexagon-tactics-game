@@ -15,11 +15,11 @@ The game is singleplayer first, but should be built so that multiplayer could be
 ### Rules and Bevy
 - `simulation` does not depend on Bevy. An optional `bevy` feature only adds derives, so its types can be used as resources or components without wrappers.
 - Rules are plain functions over plain data and can be tested without a Bevy app.
-- What things do is described in the data files and handed to the rules as definitions, not hardcoded. How things look, such as materials, is part of the same data files, but stays in `client`.
+- What things do is described in the data files and handed to the rules as definitions, not hardcoded. Visuals, such as materials, are part of the same data files, but stays in `client`.
 - hexx is used for hexagonal math in all crates. It does not depend on Bevy, and each crate only enables the hexx features it needs.
 
 ## Consequences
 - The command and result message pattern keeps a clear seam for multiplayer.
 - Nothing enforces the boundary between applying commands and presenting results inside `client`; it relies on the message pattern being followed.
 - The compiler keeps rendering and Bevy out of the rules.
-- The data files are read in `client` and split into definitions for the rules and looks for the presentation.
+- The data files are read in `client` and split into definitions for the rules and visuals for the presentation.

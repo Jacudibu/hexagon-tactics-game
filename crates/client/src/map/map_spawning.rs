@@ -1,4 +1,4 @@
-use crate::data::{AllDataManifests, FluidLook, TileSurfaceLook};
+use crate::data::{AllDataManifests, FluidVisuals, TileSurfaceVisuals};
 use crate::load::HexagonMeshes;
 use crate::map::{HEX_LAYOUT, MapState, calculate_fluid_height};
 use crate::{AppState, map};
@@ -135,7 +135,7 @@ fn spawn_map(
     for (hex, tile_data) in map.tiles.iter() {
         let pos = HEX_LAYOUT.hex_to_world_pos(hex);
 
-        let Some(surface_data) = manifests.tiles.looks.get(&tile_data.surface) else {
+        let Some(surface_data) = manifests.tiles.visuals.get(&tile_data.surface) else {
             error!(
                 "Unable to find surface {:?} for tile {hex:?}",
                 tile_data.surface
@@ -180,9 +180,9 @@ fn spawn_map(
             None
         };
 
-        // A missing fluid look only leaves out the fluid mesh, the tile itself is still registered.
+        // Missing fluid visuals only leaves out the fluid mesh, the tile itself is still registered.
         let fluid = tile_data.fluid.as_ref().and_then(|fluid| {
-            let Some(fluid_data) = manifests.fluids.looks.get(&fluid.kind) else {
+            let Some(fluid_data) = manifests.fluids.visuals.get(&fluid.kind) else {
                 error!("Unable to find fluid {:?} for tile {hex:?}", fluid.kind);
                 return None;
             };
@@ -222,7 +222,7 @@ pub fn spawn_side(
     hex: Hex,
     tile_data: &TileData,
     tile_parent: Entity,
-    surface: &TileSurfaceLook,
+    surface: &TileSurfaceVisuals,
 ) -> Entity {
     commands
         .spawn((
@@ -249,7 +249,7 @@ pub fn spawn_fluid(
     tile_data: &TileData,
     tile_parent: Entity,
     fluid: &Fluid,
-    fluid_data: &FluidLook,
+    fluid_data: &FluidVisuals,
 ) -> Entity {
     commands
         .spawn((
