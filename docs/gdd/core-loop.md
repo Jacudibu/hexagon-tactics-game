@@ -1,0 +1,76 @@
+# Core loop: the Expedition
+
+The Expedition is the core loop: a Slay the Spire style run with a single squad and combat as an endless decision tree, built on the tactical battles (see combat.md). It feels like a good fit for roguelite metaprogression.
+
+Everything here is an idea unless listed under Decided.
+
+## Priority
+- Battles come first, the layers around them after
+- None of this needs to be part of the first prototype (January)
+
+## Decided
+- [ ] A single squad
+- [ ] Every unit in the squad takes part in battle, so squad size is capped (limit TBD)
+- [ ] Enemies are chosen by the expedition map node, separately from the battle map
+- [ ] Battle maps are handmade, with predetermined start tiles for the player and for enemies
+- [ ] The player places their units on their start tiles before the battle
+- [ ] The player can usually see the whole map, and the enemies and where they stand
+- [ ] Enemies are a mix of units built like the player's and their own kinds
+- [ ] For the prototype: full heal between battles
+
+## The loop
+1. Assemble a squad
+2. Choose a node on the expedition map
+3. Fight on a randomly selected handmade map
+4. Win: choose reward(s), return to the expedition map
+5. Lose: return to the meta hub, where new things may be unlocked
+
+## Squad
+- Starting size: 3 seems good
+- Picked from a random pool of units
+- Pool, option A: the pool resets after each pick
+- Pool, option B: all picks from one pool, with unlockable rerolls and bigger pools
+- Offered units could differ in starting equipment, skills, race and traits, randomized to a certain degree
+- New units might appear less often the more you have
+- The squad cap could be raised by meta upgrades
+
+## Expedition map
+- A directed graph of nodes
+- Each node shows its threat level and reward choices
+- Possibly resting or healing nodes
+- Random events, which could grant skills (see units.md)
+- A first version would be basically linear
+
+## Rewards
+- Extra units, currency, items, meta-currencies
+
+## Growth
+- Probably both levels and rewards
+
+## Recovery (after the prototype: TBD)
+- HP and mana recovery could be a stat
+- Camping, possibly with a risk or resource cost
+- Resting or healing nodes
+- Most status effects end after a battle
+
+## Death
+- Undecided, could be a player setting
+- Permadeath feels more interesting, maybe avoidable through rare consumables or certain spells
+
+## Map modifiers
+- Could hide parts of a map
+
+## Meta hub
+- Where new things are unlocked after a loss
+- Could be a city the player built
+
+## Ending
+- Undecided whether an Expedition can be won; it does not have to end
+- Bosses would be cool
+- Survivors: a lore reason could allow each person only one expedition, or returning could be impossible while resources still find their way back
+
+## Open (all TBD)
+- Squad cap
+- Unit resources such as mana, possibly class-specific
+- What carries over between Expeditions
+- What threat level changes
