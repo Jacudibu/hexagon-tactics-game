@@ -10,8 +10,7 @@ The structure might change from bullet points into proper text as things take sh
 4. [units.md](units.md): classes, skills, races
 5. [maps.md](maps.md): battle maps, terrain, editor
 6. [visual-style.md](visual-style.md): 2.5D look, sprites, camera, lighting
-7. [ideas.md](ideas.md): parking lot
-8. [shelved/](shelved/): things that are on hold, so they do not get lost or clutter the rest
+7. [shelved/](shelved/): things that are on hold, so they do not get lost or clutter the rest
 
 New chapters are added once there is something to put in them.
 
