@@ -37,7 +37,7 @@ fn update_tile_entity(
                 &mut commands,
                 &map,
                 &meshes,
-                &surface_data,
+                surface_data,
                 &change_request.hex,
                 &change_request.new_data,
                 entities,
@@ -45,7 +45,7 @@ fn update_tile_entity(
 
             update_top(
                 &mut commands,
-                &surface_data,
+                surface_data,
                 &mut tile_transforms,
                 &change_request.hex,
                 &change_request.new_data,
@@ -64,27 +64,26 @@ fn update_tile_entity(
 
             // TODO: Neighbor updates should be triggered separately to avoid updating tiles multiple times when editing an area instead of a single tile... if that ever becomes an option.
             for neighbor in change_request.hex.all_neighbors() {
-                if let Some(neighbor_data) = map.get_tile(neighbor) {
-                    if let Some(neighbor_entities) = tile_entities.entities.get_mut(&neighbor) {
-                        let Some(surface_data) = data.tiles.items.get(&neighbor_data.surface)
-                        else {
-                            error!(
-                                "Failed to spawn tile: Was unable to find a tile surface with id {:?}.",
-                                change_request.new_data.surface
-                            );
-                            continue;
-                        };
-
-                        update_sides(
-                            &mut commands,
-                            &map,
-                            &meshes,
-                            &surface_data,
-                            &neighbor,
-                            neighbor_data,
-                            neighbor_entities,
+                if let Some(neighbor_data) = map.get_tile(neighbor)
+                    && let Some(neighbor_entities) = tile_entities.entities.get_mut(&neighbor)
+                {
+                    let Some(surface_data) = data.tiles.items.get(&neighbor_data.surface) else {
+                        error!(
+                            "Failed to spawn tile: Was unable to find a tile surface with id {:?}.",
+                            change_request.new_data.surface
                         );
-                    }
+                        continue;
+                    };
+
+                    update_sides(
+                        &mut commands,
+                        &map,
+                        &meshes,
+                        surface_data,
+                        &neighbor,
+                        neighbor_data,
+                        neighbor_entities,
+                    );
                 }
             }
         } else {
@@ -97,7 +96,7 @@ fn update_tile_entity(
 }
 
 fn update_sides(
-    mut commands: &mut Commands,
+    commands: &mut Commands,
     map: &GameMap,
     meshes: &HexagonMeshes,
     surface: &TileSurfaceData,
@@ -108,7 +107,7 @@ fn update_sides(
     if let Some(side) = entities.side {
         // Sides still necessary?
         let mut side_commands = commands.entity(side);
-        if map_spawning::are_all_neighbors_the_same_height_or_taller(&map, new_tile_data, &hex) {
+        if map_spawning::are_all_neighbors_the_same_height_or_taller(map, new_tile_data, hex) {
             if let Some(mesh) = meshes.columns.get(&new_tile_data.height) {
                 side_commands.insert(Mesh3d(mesh.clone()));
                 // FIXME: Temporary fix for https://github.com/bevyengine/bevy/issues/4294 and/or https://github.com/aevyrie/bevy_mod_raycast/issues/42
@@ -127,10 +126,10 @@ fn update_sides(
             entities.side = None;
         }
     } else {
-        if map_spawning::are_all_neighbors_the_same_height_or_taller(&map, new_tile_data, &hex) {
+        if map_spawning::are_all_neighbors_the_same_height_or_taller(map, new_tile_data, hex) {
             entities.side = map_spawning::spawn_side(
-                &mut commands,
-                &meshes,
+                commands,
+                meshes,
                 *hex,
                 new_tile_data,
                 entities.tile_parent,
@@ -162,7 +161,7 @@ fn update_top(
 }
 
 fn update_fluid(
-    mut commands: &mut Commands,
+    commands: &mut Commands,
     meshes: &HexagonMeshes,
     tile_transforms: &mut Query<&mut Transform, With<HexagonMeshComponent>>,
     hex: &Hex,
@@ -195,10 +194,10 @@ fn update_fluid(
                 .insert(MeshMaterial3d(fluid_data.top.clone()));
         } else {
             entities.fluid = map_spawning::spawn_fluid(
-                &mut commands,
-                &meshes,
+                commands,
+                meshes,
                 *hex,
-                &tile_data,
+                tile_data,
                 entities.tile_parent,
                 fluid,
                 fluid_data,

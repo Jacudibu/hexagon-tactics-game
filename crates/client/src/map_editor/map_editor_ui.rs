@@ -116,7 +116,7 @@ fn spawn_surface_buttons(
 
     for (id, data) in &surface_data.items {
         let child = commands
-            .spawn_scene(single_surface_button(id.clone(), &data.name))
+            .spawn_scene(single_surface_button(*id, &data.name))
             .id();
         commands.entity(parent).add_child(child);
     }
@@ -150,7 +150,7 @@ fn spawn_fluid_buttons(
         .id();
     for (id, data) in &fluid_data.items {
         let child = commands
-            .spawn_scene(single_fluid_kind_button(id.clone(), &data.name))
+            .spawn_scene(single_fluid_kind_button(*id, &data.name))
             .id();
         commands.entity(parent).add_child(child);
     }

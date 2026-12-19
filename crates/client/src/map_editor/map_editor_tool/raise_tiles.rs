@@ -73,7 +73,7 @@ fn raise_tiles(
         positions.push(*hex);
     }
 
-    if positions.len() == 0 {
+    if positions.is_empty() {
         return;
     }
 
