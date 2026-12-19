@@ -12,8 +12,8 @@ Everything here is an idea unless listed under Decided.
 - [ ] A single squad
 - [ ] Every unit in the squad takes part in battle, so squad size is capped (limit TBD)
 - [ ] Enemies are chosen by the expedition map node, separately from the battle map
-- [ ] Battle maps are handmade, with predetermined start tiles for the player and for enemies
-- [ ] The player places their units on their start tiles before the battle
+- [x] Battle maps are handmade, with predetermined spawn positions for the player and for enemies, in one or more sets per map
+- [ ] The player places their units on their spawn positions before the battle
 - [ ] The player can usually see the whole map, and the enemies and where they stand
 - [ ] Enemies are a mix of units built like the player's and their own kinds
 - [ ] For the prototype: full heal between battles

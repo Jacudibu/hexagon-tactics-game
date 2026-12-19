@@ -19,6 +19,8 @@ pub struct HighlightMaterials {
     pub path_dot: Handle<StandardMaterial>,
     pub attack: Handle<StandardMaterial>,
     pub active_unit: Handle<StandardMaterial>,
+    pub player_spawn: Handle<StandardMaterial>,
+    pub enemy_spawn: Handle<StandardMaterial>,
 }
 
 #[derive(Debug, Resource)]
@@ -117,6 +119,20 @@ pub fn load_materials(
         active_unit: materials.add(StandardMaterial {
             base_color: Color::Srgba(Srgba::new(0.0, 0.0, 1.0, 1.0)),
             base_color_texture: Some(asset_server.load("textures/tile_cursor_active_unit.png")),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+        player_spawn: materials.add(StandardMaterial {
+            base_color: Color::Srgba(Srgba::new(0.45, 0.65, 1.0, 1.0)),
+            base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+        enemy_spawn: materials.add(StandardMaterial {
+            base_color: Color::Srgba(Srgba::new(0.55, 0.0, 0.0, 1.0)),
+            base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
             unlit: true,
             alpha_mode: AlphaMode::Blend,
             ..default()

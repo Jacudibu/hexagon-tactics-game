@@ -5,12 +5,16 @@ use crate::map_editor::map_editor_history::{RedoCommand, UndoCommand};
 use crate::map_editor::map_editor_tool::MapEditorTool;
 use crate::map_editor::map_editor_tool::paint_tiles::PaintTilesToolData;
 use crate::map_editor::map_editor_tool::set_fluid::SetFluidToolData;
+use crate::map_editor::map_editor_tool::spawn_positions::{
+    SpawnPositionsToolData, SpawnSetCommand,
+};
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
 use bevy::feathers::theme::ThemedText;
 use bevy::prelude::*;
 use bevy::state::state::FreelyMutableState;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
-use simulation::{FluidData, GameMap, Id, TileSurfaceData};
+use simulation::{FluidData, GameMap, Id, SpawnSide, TileSurfaceData};
 use std::env::current_dir;
 
 pub struct MapEditorUiPlugin;
@@ -50,6 +54,17 @@ impl Plugin for MapEditorUiPlugin {
             Update,
             update_toolbar_buttons.run_if(state_changed::<MapEditorTool>),
         );
+
+        app.add_systems(
+            OnEnter(MapEditorTool::SpawnPositions),
+            spawn_spawn_position_buttons,
+        );
+        app.add_systems(
+            Update,
+            (rebuild_spawn_set_buttons, update_spawn_position_buttons)
+                .chain()
+                .run_if(in_state(MapEditorTool::SpawnPositions)),
+        );
     }
 }
 
@@ -67,6 +82,28 @@ struct FluidKindToolButton(u64);
 
 #[derive(Component, Clone, Default)]
 struct FluidHeightToolButton(i8);
+
+/// The row of set buttons of the spawn position tool, rebuilt whenever the number of sets changes.
+#[derive(Component, Clone, Default)]
+struct SpawnSetButtonRow {
+    /// The number of sets the buttons were built for.
+    built_for: Option<usize>,
+}
+
+#[derive(Component, Clone, Default)]
+struct SpawnSetButton(usize);
+
+#[derive(Component, Clone, Default)]
+struct RemoveSpawnSetButton;
+
+#[derive(Component, Clone)]
+struct SpawnSideButton(SpawnSide);
+
+impl Default for SpawnSideButton {
+    fn default() -> Self {
+        Self(SpawnSide::Player)
+    }
+}
 
 #[derive(Message)]
 struct OnSurfaceChanged;
@@ -97,6 +134,8 @@ pub fn action_buttons() -> impl SceneList {
             @state_change_button("Paint Tiles", MapEditorTool::PaintTiles) MapEditorToolButton(MapEditorTool::PaintTiles)
             --
             @state_change_button("Set Fluid", MapEditorTool::SetFluid) MapEditorToolButton(MapEditorTool::SetFluid)
+            --
+            @state_change_button("Spawn Positions", MapEditorTool::SpawnPositions) MapEditorToolButton(MapEditorTool::SpawnPositions)
             --
             @message_sender_button("Undo", UndoCommand)
             --
@@ -200,6 +239,139 @@ fn single_fluid_kind_button(fluid: Id<FluidData>, text: &str) -> impl Scene {
             fluid_changed.write(OnFluidChanged);
         })
         FluidKindToolButton(raw_fluid_id)
+    }
+}
+
+fn spawn_spawn_position_buttons(
+    mut commands: Commands,
+    parent: Single<Entity, With<MapEditorButtonParent>>,
+) {
+    commands.spawn_scene(spawn_position_buttons_parent(parent.entity()));
+}
+
+fn spawn_position_buttons_parent(parent: Entity) -> impl Scene {
+    bsn! {
+        ChildOf(parent)
+        DespawnOnExit<MapEditorTool>(MapEditorTool::SpawnPositions)
+        Node {
+            display: Display::Flex,
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Stretch,
+            justify_content: JustifyContent::Stretch,
+            align_self: AlignSelf::Center,
+            justify_self: JustifySelf::Start,
+            padding: px(8),
+            row_gap: px(8),
+            min_width: px(80),
+        }
+        Children [
+            SpawnSetButtonRow
+            Node {
+                display: Display::Flex,
+                flex_direction: FlexDirection::Row,
+                column_gap: px(8),
+            }
+            --
+            Node {
+                display: Display::Flex,
+                flex_direction: FlexDirection::Row,
+                column_gap: px(8),
+            }
+            Children [
+                @spawn_side_button(SpawnSide::Player, "Player")
+                --
+                @spawn_side_button(SpawnSide::Enemy, "Enemy")
+            ]
+        ]
+    }
+}
+
+fn spawn_side_button(side: SpawnSide, text: &str) -> impl Scene {
+    bsn! {
+        @button(text)
+        on (move |_activate: On<Activate>, mut tool_data: ResMut<SpawnPositionsToolData>| {
+            tool_data.side = side;
+        })
+        SpawnSideButton(side)
+    }
+}
+
+/// Rebuilds the set buttons (`1`, `2`, …, "Add set", "Remove set") when the number of sets changed.
+fn rebuild_spawn_set_buttons(
+    mut commands: Commands,
+    map: Res<GameMap>,
+    mut rows: Query<(Entity, &mut SpawnSetButtonRow)>,
+) {
+    let set_count = map.spawn_positions.len();
+    for (row, mut row_data) in &mut rows {
+        if row_data.built_for == Some(set_count) {
+            continue;
+        }
+        row_data.built_for = Some(set_count);
+
+        commands.entity(row).despawn_related::<Children>();
+        for index in 0..set_count {
+            let text = (index + 1).to_string();
+            let child = commands.spawn_scene(spawn_set_button(index, &text)).id();
+            commands.entity(row).add_child(child);
+        }
+
+        let add = commands
+            .spawn_scene(message_sender_button("Add set", SpawnSetCommand::Add))
+            .id();
+        let remove = commands.spawn_scene(remove_spawn_set_button()).id();
+        commands.entity(row).add_children(&[add, remove]);
+    }
+}
+
+fn spawn_set_button(index: usize, text: &str) -> impl Scene {
+    bsn! {
+        @message_sender_button(text, SpawnSetCommand::Select(index))
+        SpawnSetButton(index)
+    }
+}
+
+fn remove_spawn_set_button() -> impl Scene {
+    bsn! {
+        @message_sender_button("Remove set", SpawnSetCommand::Remove)
+        RemoveSpawnSetButton
+    }
+}
+
+fn update_spawn_position_buttons(
+    mut commands: Commands,
+    map: Res<GameMap>,
+    tool_data: Res<SpawnPositionsToolData>,
+    mut set_buttons: Query<(&SpawnSetButton, &mut ButtonVariant), Without<SpawnSideButton>>,
+    mut side_buttons: Query<(&SpawnSideButton, &mut ButtonVariant), Without<SpawnSetButton>>,
+    remove_buttons: Query<(Entity, Has<InteractionDisabled>), With<RemoveSpawnSetButton>>,
+) {
+    for (button, mut variant) in &mut set_buttons {
+        let wanted = if button.0 == tool_data.selected_set {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Normal
+        };
+        variant.set_if_neq(wanted);
+    }
+
+    for (button, mut variant) in &mut side_buttons {
+        let wanted = if button.0 == tool_data.side {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Normal
+        };
+        variant.set_if_neq(wanted);
+    }
+
+    // A map keeps at least one set.
+    let can_remove = map.spawn_positions.len() > 1;
+    for (entity, disabled) in &remove_buttons {
+        if can_remove && disabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
+        } else if !can_remove && !disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
     }
 }
 

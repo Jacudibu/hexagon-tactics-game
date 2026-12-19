@@ -8,6 +8,7 @@ mod definitions;
 mod game_map;
 mod id;
 mod pathfinding;
+mod spawn_positions;
 mod unit;
 mod unit_stats;
 
@@ -17,5 +18,6 @@ pub use game_map::{Fluid, GameMap, TileData};
 pub use hexx::Hex;
 pub use hexx::storage::HexagonalMap;
 pub use id::Id;
+pub use spawn_positions::{SpawnSide, SpawnTiles, TileOnBothSides};
 pub use unit::{Unit, UnitClass};
 pub use unit_stats::UnitStats;

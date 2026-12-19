@@ -1,7 +1,7 @@
 use crate::data::latest::*;
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
-use simulation::{Fluid, GameMap, TileData};
+use simulation::{Fluid, GameMap, SpawnTiles, TileData, TileOnBothSides};
 
 impl From<&GameMap> for GameMapV1 {
     fn from(value: &GameMap) -> Self {
@@ -10,8 +10,10 @@ impl From<&GameMap> for GameMapV1 {
         });
 
         Self {
+            version: MAP_FORMAT_VERSION,
             radius: value.radius,
             tiles: map,
+            spawn_positions: value.spawn_positions.iter().map(|x| x.into()).collect(),
         }
     }
 }
@@ -35,14 +37,32 @@ impl From<&Fluid> for FluidV1 {
     }
 }
 
-impl From<GameMapV1> for GameMap {
-    fn from(value: GameMapV1) -> Self {
-        GameMap {
+impl From<&SpawnTiles> for SpawnTilesV1 {
+    fn from(value: &SpawnTiles) -> Self {
+        Self {
+            player: value.player().to_vec(),
+            enemy: value.enemy().to_vec(),
+        }
+    }
+}
+
+impl TryFrom<GameMapV1> for GameMap {
+    type Error = TileOnBothSides;
+
+    fn try_from(value: GameMapV1) -> Result<Self, Self::Error> {
+        let spawn_positions = value
+            .spawn_positions
+            .into_iter()
+            .map(|x| SpawnTiles::new(x.player, x.enemy))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(GameMap {
             radius: value.radius,
             tiles: HexagonalMap::new(Hex::ZERO, value.radius as u32, |x| {
                 value.tiles.get(x).unwrap().into()
             }),
-        }
+            spawn_positions,
+        })
     }
 }
 

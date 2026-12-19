@@ -12,6 +12,7 @@ use crate::map_editor::map_editor_tool::lower_tiles::LowerTilesPlugin;
 use crate::map_editor::map_editor_tool::paint_tiles::PaintTilesPlugin;
 use crate::map_editor::map_editor_tool::raise_tiles::RaiseTilesPlugin;
 use crate::map_editor::map_editor_tool::set_fluid::SetFluidPlugin;
+use crate::map_editor::map_editor_tool::spawn_positions::SpawnPositionsPlugin;
 use crate::map_editor::map_editor_ui::MapEditorUiPlugin;
 use bevy::prelude::*;
 use simulation::{Id, TileSurfaceData};
@@ -36,6 +37,7 @@ impl Plugin for MapEditorPlugin {
         app.add_plugins(LowerTilesPlugin);
         app.add_plugins(PaintTilesPlugin);
         app.add_plugins(SetFluidPlugin);
+        app.add_plugins(SpawnPositionsPlugin);
 
         app.add_plugins(MapEditorHistoryPlugin);
         app.add_plugins(MapEditorInputPlugin);

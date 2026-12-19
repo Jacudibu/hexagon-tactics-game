@@ -7,6 +7,10 @@ use crate::map::map_highlighting::attack_highlights::{AttackHighlightMarker, Att
 use crate::map::map_highlighting::cursor_highlights::CursorHighlightMarker;
 use crate::map::map_highlighting::path_highlights::{PathHighlightMarker, PathHighlights};
 use crate::map::map_highlighting::range_highlights::{RangeHighlightMarker, RangeHighlights};
+use crate::map::map_highlighting::spawn_highlights::{
+    EnemySpawnHighlightMarker, EnemySpawnHighlights, PlayerSpawnHighlightMarker,
+    PlayerSpawnHighlights,
+};
 use crate::map::map_spawning::MapTileEntities;
 use crate::map::{CursorOnTile, MapState};
 use bevy::light::NotShadowCaster;
@@ -28,6 +32,10 @@ impl Plugin for MapHighlightPlugin {
                     .run_if(resource_changed_or_removed::<ActiveUnitHighlights>),
                 on_highlight_change::<CursorHighlightMarker, CursorOnTile>
                     .run_if(resource_changed_or_removed::<CursorOnTile>),
+                on_highlight_change::<PlayerSpawnHighlightMarker, PlayerSpawnHighlights>
+                    .run_if(resource_changed_or_removed::<PlayerSpawnHighlights>),
+                on_highlight_change::<EnemySpawnHighlightMarker, EnemySpawnHighlights>
+                    .run_if(resource_changed_or_removed::<EnemySpawnHighlights>),
             ),
         );
         app.add_systems(OnExit(MapState::Ready), clean_up);
@@ -88,4 +96,6 @@ fn clean_up(mut commands: Commands) {
     commands.remove_resource::<AttackHighlights>();
     commands.remove_resource::<ActiveUnitHighlights>();
     commands.remove_resource::<PathHighlights>();
+    commands.remove_resource::<PlayerSpawnHighlights>();
+    commands.remove_resource::<EnemySpawnHighlights>();
 }

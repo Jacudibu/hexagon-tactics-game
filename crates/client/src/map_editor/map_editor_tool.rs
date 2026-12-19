@@ -6,6 +6,7 @@ pub mod lower_tiles;
 pub mod paint_tiles;
 pub mod raise_tiles;
 pub mod set_fluid;
+pub mod spawn_positions;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, SubStates)]
 #[source(AppState = AppState::MapEditor)]
@@ -16,6 +17,7 @@ pub enum MapEditorTool {
     LowerTiles,
     PaintTiles,
     SetFluid,
+    SpawnPositions,
 }
 
 /// Contains a list of all selected tiles for the ongoing mouse interaction.

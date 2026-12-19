@@ -197,6 +197,7 @@ mod tests {
         let mut map = GameMap {
             radius,
             tiles: HexagonalMap::new(Hex::ZERO, radius as u32, |_| tile(1, TILE_GRASS, None)),
+            spawn_positions: Vec::new(),
         };
         for (hex, data) in overrides {
             *map.get_tile_mut_unchecked(*hex) = data.clone();

@@ -4,6 +4,7 @@ mod cursor_highlights;
 mod map_highlight_plugin;
 mod path_highlights;
 mod range_highlights;
+mod spawn_highlights;
 
 use crate::load::HighlightMaterials;
 use bevy::asset::Handle;
@@ -25,3 +26,4 @@ trait HighlightedTiles {
 }
 
 pub use map_highlight_plugin::MapHighlightPlugin;
+pub use spawn_highlights::{EnemySpawnHighlights, PlayerSpawnHighlights};
