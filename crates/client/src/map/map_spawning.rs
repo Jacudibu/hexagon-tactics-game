@@ -6,7 +6,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
-use simulation::{Fluid, GameMap, TileData, required_constants};
+use simulation::{Fluid, GameMap, Id, TileData, TileSurfaceData};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -33,8 +33,14 @@ impl Plugin for MapSpawningPlugin {
 /// If another map is already loaded, it will be despawned before actually loading the specified map.
 #[derive(Message, Clone)]
 pub enum LoadMapCommand {
-    Empty { radius: u8 },
-    Path { path: PathBuf },
+    /// A flat map where every tile has the given `surface`.
+    Empty {
+        radius: u8,
+        surface: Id<TileSurfaceData>,
+    },
+    Path {
+        path: PathBuf,
+    },
 }
 
 /// Send this [Message] to trigger unloading an existing map.
@@ -74,10 +80,10 @@ pub fn load_map_command_listener(
     }
 
     let map = match &message {
-        LoadMapCommand::Empty { radius } => GameMap {
+        LoadMapCommand::Empty { radius, surface } => GameMap {
             radius: *radius,
             tiles: HexagonalMap::new(Hex::ZERO, *radius as u32, |_hex| TileData {
-                surface: required_constants::SURFACE_GRASS,
+                surface: *surface,
                 height: 1,
                 fluid: None,
             }),

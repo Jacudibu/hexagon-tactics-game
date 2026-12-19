@@ -81,10 +81,10 @@ fn cost_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fluid, Id, TileSurfaceData, required_constants};
+    use crate::{Fluid, Id, TileSurfaceData};
     use pretty_assertions::assert_eq;
 
-    const TILE_GRASS: Id<TileSurfaceData> = required_constants::SURFACE_GRASS;
+    const TILE_GRASS: Id<TileSurfaceData> = Id::from_name("Grass");
     const FLUID_WATER: Id<FluidData> = Id::from_name("Water");
     const FLUID_LAVA: Id<FluidData> = Id::from_name("Lava");
     const FLUID_UNDEFINED: Id<FluidData> = Id::from_name("Undefined");

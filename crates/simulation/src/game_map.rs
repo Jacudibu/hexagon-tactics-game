@@ -1,4 +1,4 @@
-use crate::{FluidData, Id, TileSurfaceData, required_constants};
+use crate::{FluidData, Id, TileSurfaceData};
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
 
@@ -32,16 +32,6 @@ pub struct TileData {
     pub height: u8,
     pub surface: Id<TileSurfaceData>,
     pub fluid: Option<Fluid>,
-}
-
-impl Default for TileData {
-    fn default() -> Self {
-        Self {
-            height: 0,
-            surface: required_constants::SURFACE_GRASS,
-            fluid: None,
-        }
-    }
 }
 
 #[derive(Clone)]

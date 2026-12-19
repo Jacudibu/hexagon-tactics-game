@@ -8,7 +8,6 @@ mod definitions;
 mod game_map;
 mod id;
 mod pathfinding;
-pub mod required_constants;
 mod unit;
 mod unit_stats;
 
