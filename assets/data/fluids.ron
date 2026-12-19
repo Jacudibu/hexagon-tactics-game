@@ -4,7 +4,6 @@
         (
             name: "Water",
             description: "Precious H2O.",
-            blocks_movement: false,
             top: (
                 base_color: Rgba(0.0, 0.5, 1.0, 0.5),
                 alpha_mode: Blend,
@@ -15,7 +14,6 @@
         (
             name: "Lava",
             description: "Molten Rock.",
-            blocks_movement: true,
             top: (
                 base_color: Rgba(1.0, 0.3, 0.3, 0.5),
                 alpha_mode: Blend,

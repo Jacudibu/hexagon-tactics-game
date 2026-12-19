@@ -22,7 +22,6 @@ pub struct FluidDataManifest {
 pub struct RawFluid {
     name: String,
     description: String,
-    blocks_movement: bool,
     top: RawMaterial,
 }
 
@@ -60,7 +59,6 @@ impl Manifest for FluidDataManifest {
                 FluidData {
                     name: raw.name,
                     description: raw.description,
-                    blocks_movement: raw.blocks_movement,
                 },
             );
         }

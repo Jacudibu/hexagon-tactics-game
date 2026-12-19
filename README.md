@@ -24,5 +24,4 @@ root
     └── gdd               -- game design document.
 ```
 
-User input follows a command/result pattern: a command message comes in, and a result message goes out once it has
-been applied. See [docs/adr/0003-project-structure.md](docs/adr/0003-project-structure.md).
+See [docs/adr/0003-project-structure.md](docs/adr/0003-project-structure.md) for details.

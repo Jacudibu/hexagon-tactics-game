@@ -53,8 +53,6 @@ pub struct TileSurfaceData {
 pub struct FluidData {
     pub name: String,
     pub description: String,
-    /// Whether units can never move into a tile covered by this fluid, no matter how shallow it is.
-    pub blocks_movement: bool,
 }
 
 /// The race of a unit.

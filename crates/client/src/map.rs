@@ -12,6 +12,8 @@ pub use map_plugin::MapPlugin;
 
 pub const METERS_PER_TILE_HEIGHT_UNIT: f32 = 0.5;
 pub const MAX_HEIGHT: u8 = 30;
+/// Deeper fluids would block movement, so the map editor doesn't allow them for now.
+pub const MAX_FLUID_HEIGHT: u8 = 1;
 
 pub const HEX_LAYOUT: HexLayout = HexLayout {
     scale: Vec2::splat(1.0),
