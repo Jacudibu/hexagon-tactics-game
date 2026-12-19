@@ -81,3 +81,9 @@ Failing to defend the town lets you take some things into the next run.
 - Whether defenses can settle small attacks without the player
 - How persistent changes work when several regions use the same handmade map
 - How to serve players who want to stick to one playstyle
+
+## Ideas
+- Infinite world map
+- Pseudo-real-time simulation of all characters, paused during combat
+- Roguelite carry-over
+- Town sieges

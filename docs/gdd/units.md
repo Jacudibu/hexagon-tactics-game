@@ -38,7 +38,7 @@ Idea:
 | Rogue | TBD | TBD |
 
 ## Known
-- Units have a speed stat (timeline) and a jump stat (how much height they can traverse)
+- Units have a speed stat (turn order) and a jump stat (how much height they can traverse)
 - Characters can have items equipped, and their sprites show them (see visual-style.md)
 
 ## Open (all TBD)

@@ -1,6 +1,6 @@
 # Core loop: the Expedition
 
-The Expedition is the core loop: a Slay the Spire style run with a single squad and combat as an endless decision tree, built on the tactical battles (see combat.md). It feels like a good fit for roguelite metaprogression. Brainstormed on 2026-12-11.
+The Expedition is the core loop: a Slay the Spire style run with a single squad and combat as an endless decision tree, built on the tactical battles (see combat.md). It feels like a good fit for roguelite metaprogression.
 
 Everything here is an idea unless listed under Decided.
 

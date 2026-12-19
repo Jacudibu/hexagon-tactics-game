@@ -15,9 +15,10 @@ Status: draft.
 - [ ] Tile outline is always visible
 - [ ] Indicators (movement range, attack range, selection, hover) highlight the whole tile
 - [x] Camera is freely movable and rotatable
-- [ ] Zoom is wanted
+- [ ] Camera may be zoomed
 - Free camera tilt is left out for now
-- Rendering uses the default Bevy renderer, which also handles occlusion and depth sorting
+- Rendering uses the default Bevy renderer
+- No texture filtering for now: textures are used as they are (for now only flat colors or tinted placeholder sprites)
 - Developer art is fine (see vision.md)
 
 ## Proposed
@@ -25,13 +26,9 @@ Status: draft.
 - Camera projection: probably perspective, to be judged by how it looks and feels
 
 ## Open (all TBD)
-- Texture filtering
 - How equipped item sprites are positioned on the character
 - Terrain types beyond flat colors
 - UI style: for now only working buttons, no styling
-
-## Non-goals for the prototype (TBD)
-- To be filled in together
 
 ## Notes
 - Tile outline and tile highlight need to stay distinguishable from each other

@@ -1,6 +1,7 @@
 # Game Design Document
 
 The GDD describes what the game should be. It is a living document: it grows with the project and is expected to change. Technical decisions live in [../adr/](../adr/), not here.
+The structure might change from bullet points into proper text as things take shape whilst prototyping.
 
 ## Index
 1. [vision.md](vision.md): pitch, pillars, non-goals
@@ -12,7 +13,7 @@ The GDD describes what the game should be. It is a living document: it grows wit
 7. [ideas.md](ideas.md): parking lot
 8. [shelved/](shelved/): things that are on hold, so they do not get lost or clutter the rest
 
-New chapters are added once there is something to put in them. Files have no numeric prefixes; this index gives the order.
+New chapters are added once there is something to put in them.
 
 ## How a chapter is structured
 Sections say how settled something is:
