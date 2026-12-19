@@ -1,4 +1,4 @@
-use crate::{FluidData, Id, TileSurfaceData};
+use crate::{FluidData, Id, SpawnTiles, TileSurfaceData};
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
 
@@ -7,6 +7,8 @@ use hexx::storage::{HexStore, HexagonalMap};
 pub struct GameMap {
     pub radius: u8,
     pub tiles: HexagonalMap<TileData>,
+    /// Sets of tiles where units are placed before a battle. A battle uses one of them.
+    pub spawn_positions: Vec<SpawnTiles>,
 }
 
 impl GameMap {

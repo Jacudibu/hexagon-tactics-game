@@ -4,6 +4,7 @@ use crate::map_editor::map_editor_tool::lower_tiles::LowerTiles;
 use crate::map_editor::map_editor_tool::paint_tiles::PaintTiles;
 use crate::map_editor::map_editor_tool::raise_tiles::RaiseTiles;
 use crate::map_editor::map_editor_tool::set_fluid::SetFluid;
+use crate::map_editor::map_editor_tool::spawn_positions::SpawnPositionsChange;
 use bevy::app::App;
 use bevy::prelude::{
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, OnEnter, Plugin, ResMut, Resource,
@@ -42,6 +43,7 @@ pub enum HistoryAction {
     LowerTiles(LowerTiles),
     PaintSurface(PaintTiles),
     SetFluid(SetFluid),
+    SpawnPositions(SpawnPositionsChange),
 }
 
 #[derive(Resource, Default)]
@@ -84,6 +86,9 @@ impl HistoryAction {
             HistoryAction::LowerTiles(action) => HistoryAction::RaiseTiles(action.reverse()),
             HistoryAction::PaintSurface(action) => HistoryAction::PaintSurface(action.reverse()),
             HistoryAction::SetFluid(action) => HistoryAction::SetFluid(action.reverse()),
+            HistoryAction::SpawnPositions(action) => {
+                HistoryAction::SpawnPositions(action.reverse())
+            }
         }
     }
 }
@@ -94,6 +99,7 @@ pub fn undo_action(
     mut lower_tiles_writer: MessageWriter<LowerTiles>,
     mut paint_surface_writer: MessageWriter<PaintTiles>,
     mut set_fluid_writer: MessageWriter<SetFluid>,
+    mut spawn_positions_writer: MessageWriter<SpawnPositionsChange>,
 ) {
     let Some(action) = history.undo.pop() else {
         return;
@@ -105,6 +111,7 @@ pub fn undo_action(
         &mut lower_tiles_writer,
         &mut paint_surface_writer,
         &mut set_fluid_writer,
+        &mut spawn_positions_writer,
     );
 
     history.redo.push(action.reverse())
@@ -116,6 +123,7 @@ pub fn redo_action(
     mut lower_tiles_writer: MessageWriter<LowerTiles>,
     mut paint_surface_writer: MessageWriter<PaintTiles>,
     mut set_fluid_writer: MessageWriter<SetFluid>,
+    mut spawn_positions_writer: MessageWriter<SpawnPositionsChange>,
 ) {
     let Some(action) = history.redo.pop() else {
         return;
@@ -127,6 +135,7 @@ pub fn redo_action(
         &mut lower_tiles_writer,
         &mut paint_surface_writer,
         &mut set_fluid_writer,
+        &mut spawn_positions_writer,
     );
 
     history.undo.push(action.reverse())
@@ -138,6 +147,7 @@ fn execute_history_action(
     lower_tiles_writer: &mut MessageWriter<LowerTiles>,
     paint_surface_writer: &mut MessageWriter<PaintTiles>,
     set_fluid_writer: &mut MessageWriter<SetFluid>,
+    spawn_positions_writer: &mut MessageWriter<SpawnPositionsChange>,
 ) {
     match action {
         HistoryAction::RaiseTiles(action) => {
@@ -151,6 +161,9 @@ fn execute_history_action(
         }
         HistoryAction::SetFluid(action) => {
             set_fluid_writer.write(action);
+        }
+        HistoryAction::SpawnPositions(action) => {
+            spawn_positions_writer.write(action);
         }
     };
 }

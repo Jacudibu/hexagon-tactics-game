@@ -6,7 +6,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
-use simulation::{Fluid, GameMap, Id, TileData, TileSurfaceData};
+use simulation::{Fluid, GameMap, Id, SpawnTiles, TileData, TileSurfaceData};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -87,6 +87,8 @@ pub fn load_map_command_listener(
                 height: 1,
                 fluid: None,
             }),
+            // A new map starts with one empty set, the editor keeps at least one.
+            spawn_positions: vec![SpawnTiles::default()],
         },
         LoadMapCommand::Path { path } => match persistence::read_map(path) {
             Ok(map) => map,
