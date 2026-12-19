@@ -1,0 +1,25 @@
+/* @[RawUnitClassManifest] */
+(
+    items: [
+        (
+            name: "Archer",
+            description: "Hits from afar, best when given time to aim.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+        ),
+        (
+            name: "Mage",
+            description: "Wields magic.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+        ),
+        (
+            name: "Knight",
+            description: "Armored and sturdy.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+        ),
+        (
+            name: "Rogue",
+            description: "Quick and sneaky.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+        ),
+    ]
+)

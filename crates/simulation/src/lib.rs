@@ -13,11 +13,11 @@ mod unit;
 mod unit_stats;
 
 pub use base_stats::BaseStats;
-pub use definitions::{Definitions, FluidData, TileSurfaceData, UnitRace};
+pub use definitions::{Definitions, FluidData, Monster, TileSurfaceData, UnitClass, UnitRace};
 pub use game_map::{Fluid, GameMap, TileData};
 pub use hexx::Hex;
 pub use hexx::storage::HexagonalMap;
 pub use id::Id;
 pub use spawn_positions::{SpawnSide, SpawnTiles, TileOnBothSides};
-pub use unit::{Unit, UnitClass};
+pub use unit::{Unit, UnitKind};
 pub use unit_stats::UnitStats;

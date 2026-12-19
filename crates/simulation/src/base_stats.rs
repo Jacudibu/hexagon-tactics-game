@@ -1,8 +1,9 @@
 use crate::UnitStats;
+use serde::{Deserialize, Serialize};
 
 /// Standalone stats and modifiers for items, classes, status effects and other things.
 /// Will be tallied up into [crate::UnitStats].
-#[derive(Copy, Clone)]
+#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BaseStats {
     pub health: i32,
     pub mana: i32,
@@ -20,6 +21,15 @@ impl std::ops::AddAssign for BaseStats {
         self.jump += rhs.jump;
         self.strength += rhs.strength;
         self.speed += rhs.speed;
+    }
+}
+
+impl std::ops::Add for BaseStats {
+    type Output = Self;
+
+    fn add(mut self, rhs: Self) -> Self {
+        self += rhs;
+        self
     }
 }
 

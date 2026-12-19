@@ -1,4 +1,4 @@
-use crate::Id;
+use crate::{BaseStats, Id};
 use std::collections::HashMap;
 
 /// All definitions of one kind, such as every [TileSurfaceData], keyed by their [Id].
@@ -55,9 +55,28 @@ pub struct FluidData {
     pub description: String,
 }
 
-/// The race of a unit.
+/// The race of a humanoid unit.
 #[derive(Debug, PartialEq)]
 pub struct UnitRace {
     pub name: String,
     pub description: String,
+    pub base_stats: BaseStats,
+    /// Names given to units of this race.
+    pub names: Vec<String>,
+}
+
+/// The class of a humanoid unit, such as archer or knight.
+#[derive(Debug, PartialEq)]
+pub struct UnitClass {
+    pub name: String,
+    pub description: String,
+    pub base_stats: BaseStats,
+}
+
+/// A monster, such as a slime. Monsters have neither a class nor a race.
+#[derive(Debug, PartialEq)]
+pub struct Monster {
+    pub name: String,
+    pub description: String,
+    pub base_stats: BaseStats,
 }
