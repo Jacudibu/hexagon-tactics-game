@@ -180,16 +180,14 @@ fn spawn_map(
             None
         };
 
-        let fluid = if let Some(fluid) = &tile_data.fluid {
+        // A missing fluid look only leaves out the fluid mesh, the tile itself is still registered.
+        let fluid = tile_data.fluid.as_ref().and_then(|fluid| {
             let Some(fluid_data) = manifests.fluids.looks.get(&fluid.kind) else {
-                error!(
-                    "Unable to find fluid {:?} for tile {hex:?}",
-                    tile_data.surface
-                );
-                continue;
+                error!("Unable to find fluid {:?} for tile {hex:?}", fluid.kind);
+                return None;
             };
 
-            spawn_fluid(
+            Some(spawn_fluid(
                 &mut commands,
                 &meshes,
                 hex,
@@ -197,11 +195,8 @@ fn spawn_map(
                 tile_parent,
                 fluid,
                 fluid_data,
-            )
-            .into()
-        } else {
-            None
-        };
+            ))
+        });
 
         entities.insert(
             hex,

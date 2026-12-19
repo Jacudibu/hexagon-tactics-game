@@ -71,10 +71,7 @@ fn set_fluid(
     for hex in selected_tiles.tiles.iter() {
         let tile_data = map.get_tile_unchecked(*hex);
 
-        let (fluid_height, fluid_kind) = match &tile_data.fluid {
-            None => (0, fluid_id), // kind doesn't matter, option feels overkill
-            Some(fluid) => (fluid.height, fluid_id),
-        };
+        let (fluid_height, fluid_kind) = current_fluid(tile_data, fluid_id);
 
         let Some(new_fluid_height) =
             next_fluid_height(tile_data.height, fluid_height, tool_data.direction)
@@ -101,6 +98,17 @@ fn set_fluid(
     history_writer.write(TrackHistoryAction(
         HistoryAction::SetFluid(action).reverse(),
     ));
+}
+
+/// The height and kind of the fluid on `tile`, used to restore it on undo.
+///
+/// A dry tile has height 0 and reports `fallback` as its kind, which is never applied.
+#[must_use]
+fn current_fluid(tile: &TileData, fallback: Id<FluidData>) -> (u8, Id<FluidData>) {
+    match &tile.fluid {
+        None => (0, fallback),
+        Some(fluid) => (fluid.height, fluid.kind),
+    }
 }
 
 /// The fluid height after raising (positive `direction`) or lowering it,
@@ -152,8 +160,39 @@ fn apply_set_fluid(
 
 #[cfg(test)]
 mod tests {
-    use super::next_fluid_height;
+    use super::{current_fluid, next_fluid_height};
     use crate::map;
+    use simulation::{Fluid, FluidData, Id, TileData, TileSurfaceData};
+
+    const GRASS: Id<TileSurfaceData> = Id::from_name("Grass");
+    const WATER: Id<FluidData> = Id::from_name("Water");
+    const LAVA: Id<FluidData> = Id::from_name("Lava");
+
+    #[test]
+    fn current_fluid_keeps_the_existing_kind() {
+        let tile = TileData {
+            height: 5,
+            surface: GRASS,
+            fluid: Some(Fluid {
+                height: 1,
+                kind: WATER,
+            }),
+        };
+
+        // Selecting lava must not change what undo restores.
+        assert_eq!((1, WATER), current_fluid(&tile, LAVA));
+    }
+
+    #[test]
+    fn current_fluid_of_a_dry_tile_has_height_0() {
+        let tile = TileData {
+            height: 5,
+            surface: GRASS,
+            fluid: None,
+        };
+
+        assert_eq!(0, current_fluid(&tile, LAVA).0);
+    }
 
     #[test]
     fn raising_adds_fluid_to_a_dry_tile() {

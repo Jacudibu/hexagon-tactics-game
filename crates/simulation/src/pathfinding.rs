@@ -18,18 +18,32 @@ pub fn find_path(map: &GameMap, from: Hex, to: Hex, params: FindPathParams) -> O
         return None;
     }
 
-    let result = hexx::algorithms::a_star(from, to, |from, to| cost(from, to, map, &params))?;
+    let start = from;
+    let path = hexx::algorithms::a_star(from, to, |from, to| cost(from, to, start, map, &params))?;
 
-    PathData { path: result }.into()
+    // The path includes the start tile, which is not a step.
+    let steps = path.len() - 1;
+    if steps > params.max_distance as usize {
+        return None;
+    }
+
+    PathData { path }.into()
 }
 
+/// Cost of moving `from` one tile `to` an adjacent one, or `None` if that is not possible.
+///
+/// The search also asks for the cost of staying on the `start` tile. That is always allowed,
+/// so a unit can leave a tile it could not have entered, e.g. after being pushed into deep fluid.
 #[must_use]
-fn cost(from: Hex, to: Hex, map: &GameMap, params: &FindPathParams) -> Option<u32> {
-    cost_inner(
-        map.get_tile_unchecked(from),
-        map.get_tile_unchecked(to),
-        params,
-    )
+fn cost(from: Hex, to: Hex, start: Hex, map: &GameMap, params: &FindPathParams) -> Option<u32> {
+    let from_tile = map.get_tile(from)?;
+    let to_tile = map.get_tile(to)?;
+
+    if from == start && to == start {
+        return Some(0);
+    }
+
+    cost_inner(from_tile, to_tile, params)
 }
 
 #[must_use]
@@ -55,6 +69,7 @@ fn cost_inner(from: &TileData, to: &TileData, params: &FindPathParams) -> Option
 mod tests {
     use super::*;
     use crate::{Fluid, FluidData, Id, TileSurfaceData};
+    use hexx::storage::HexagonalMap;
     use pretty_assertions::assert_eq;
 
     const TILE_GRASS: Id<TileSurfaceData> = Id::from_name("Grass");
@@ -174,5 +189,124 @@ mod tests {
 
         let result = cost_inner(&from, &to, &params);
         assert_eq!(Some(1), result);
+    }
+
+    /// A flat map of height 1 tiles, with `overrides` applied on top.
+    #[must_use]
+    fn map(radius: u8, overrides: &[(Hex, TileData)]) -> GameMap {
+        let mut map = GameMap {
+            radius,
+            tiles: HexagonalMap::new(Hex::ZERO, radius as u32, |_| tile(1, TILE_GRASS, None)),
+        };
+        for (hex, data) in overrides {
+            *map.get_tile_mut_unchecked(*hex) = data.clone();
+        }
+        map
+    }
+
+    #[must_use]
+    fn path_params(max_distance: u8) -> FindPathParams {
+        FindPathParams {
+            max_distance,
+            max_jump: 1,
+            max_fluid_height: 1,
+        }
+    }
+
+    #[must_use]
+    fn steps(path: &PathData) -> usize {
+        path.path.len() - 1
+    }
+
+    #[test]
+    fn path_from_edge_tile_works() {
+        let map = map(2, &[]);
+        let from = Hex::new(2, 0);
+        let to = Hex::new(-2, 0);
+
+        let result = find_path(&map, from, to, path_params(10)).expect("path should exist");
+        assert_eq!(4, steps(&result));
+        assert_eq!(Some(&to), result.path.last());
+    }
+
+    #[test]
+    fn path_to_off_map_target_fails() {
+        let map = map(2, &[]);
+
+        let result = find_path(&map, Hex::ZERO, Hex::new(3, 0), path_params(10));
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn path_from_off_map_start_fails() {
+        let map = map(2, &[]);
+
+        let result = find_path(&map, Hex::new(3, 0), Hex::ZERO, path_params(10));
+        assert!(result.is_none());
+    }
+
+    /// A wall of height 0 tiles between start and target forces a detour.
+    #[must_use]
+    fn map_with_wall() -> GameMap {
+        let wall = [
+            Hex::new(0, -1),
+            Hex::new(0, 0),
+            Hex::new(0, 1),
+            Hex::new(0, 2),
+        ]
+        .map(|hex| (hex, tile(0, TILE_GRASS, None)));
+        map(2, &wall)
+    }
+
+    #[test]
+    fn path_with_detour_within_max_distance_works() {
+        let map = map_with_wall();
+
+        let result = find_path(&map, Hex::new(-1, 0), Hex::new(1, 0), path_params(10))
+            .expect("path should exist");
+        assert!(steps(&result) > 2);
+    }
+
+    #[test]
+    fn path_with_detour_beyond_max_distance_fails() {
+        let map = map_with_wall();
+
+        // Straight-line distance is 2, but the wall makes the path longer.
+        let result = find_path(&map, Hex::new(-1, 0), Hex::new(1, 0), path_params(2));
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn path_out_of_deep_fluid_works() {
+        let deep_water = tile(
+            1,
+            TILE_GRASS,
+            Fluid {
+                height: 2,
+                kind: FLUID_WATER,
+            }
+            .into(),
+        );
+        let map = map(2, &[(Hex::ZERO, deep_water)]);
+
+        let result = find_path(&map, Hex::ZERO, Hex::new(1, 0), path_params(10));
+        assert!(result.is_some());
+    }
+
+    #[test]
+    fn path_into_deep_fluid_fails() {
+        let deep_water = tile(
+            1,
+            TILE_GRASS,
+            Fluid {
+                height: 2,
+                kind: FLUID_WATER,
+            }
+            .into(),
+        );
+        let map = map(2, &[(Hex::new(1, 0), deep_water)]);
+
+        let result = find_path(&map, Hex::ZERO, Hex::new(1, 0), path_params(10));
+        assert!(result.is_none());
     }
 }

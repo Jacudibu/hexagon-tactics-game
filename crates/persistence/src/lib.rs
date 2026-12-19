@@ -57,7 +57,7 @@ pub fn write_map(map: &GameMap, path: &Path) -> Result<(), PersistenceError> {
         return Err(PersistenceError);
     }
 
-    if let Err(e) = fs::write(path.join(path), file_content) {
+    if let Err(e) = fs::write(path, file_content) {
         log::error!("Encountered Error when writing map data to disk: {:?}", e);
         return Err(PersistenceError);
     }
@@ -85,5 +85,30 @@ pub fn read_map(path: &Path) -> Result<GameMap, PersistenceError> {
             log::error!("Encountered Error when parsing map data from disk: {:?}", e);
             Err(PersistenceError)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hexx::Hex;
+    use hexx::storage::HexagonalMap;
+    use simulation::{Id, TileData};
+
+    #[test]
+    fn writing_to_a_relative_path_works() {
+        let map = GameMap {
+            radius: 1,
+            tiles: HexagonalMap::new(Hex::ZERO, 1, |_| TileData {
+                height: 1,
+                surface: Id::from_name("Grass"),
+                fluid: None,
+            }),
+        };
+        // Tests run in the crate folder, and `target/` is ignored by git.
+        let path = Path::new("target/persistence-tests/relative.map.ron");
+
+        assert_eq!(Ok(()), write_map(&map, path));
+        assert_eq!(7, read_map(path).expect("map should load").tiles.len());
     }
 }
