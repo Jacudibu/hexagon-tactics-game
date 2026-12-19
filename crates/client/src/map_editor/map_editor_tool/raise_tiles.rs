@@ -1,4 +1,5 @@
 use crate::map;
+use crate::map::TileChangeRequest;
 use crate::map_editor::map_editor_history::{
     HistoryAction, HistoryActionTrait, TrackHistoryAction,
 };
@@ -7,8 +8,7 @@ use crate::map_editor::map_editor_tool::{
     MapEditorTool, SelectedTiles, lower_tiles, register_tool,
 };
 use bevy::prelude::*;
-use protocol::TileChangeRequest;
-use types::{GameMap, Hex};
+use simulation::{GameMap, Hex};
 
 #[derive(Message, Clone)]
 pub struct RaiseTiles {

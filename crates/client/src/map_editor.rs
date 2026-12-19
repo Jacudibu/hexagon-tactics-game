@@ -14,6 +14,7 @@ use crate::map_editor::map_editor_tool::raise_tiles::RaiseTilesPlugin;
 use crate::map_editor::map_editor_tool::set_fluid::SetFluidPlugin;
 use crate::map_editor::map_editor_ui::MapEditorUiPlugin;
 use bevy::prelude::*;
+use simulation::{Id, TileSurfaceData};
 
 /// Map Editor Action Flow
 ///
@@ -47,8 +48,14 @@ impl Plugin for MapEditorPlugin {
 #[derive(Message)]
 pub struct UseToolCommand;
 
+/// Surface of every tile on the empty map the editor starts with.
+const STARTING_SURFACE: Id<TileSurfaceData> = Id::from_name("Grass");
+
 fn initialize_map_editor(mut event_writer: MessageWriter<LoadMapCommand>) {
-    event_writer.write(LoadMapCommand::Empty { radius: 5 });
+    event_writer.write(LoadMapCommand::Empty {
+        radius: 5,
+        surface: STARTING_SURFACE,
+    });
 }
 
 #[cfg(test)]

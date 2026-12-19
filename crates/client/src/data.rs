@@ -1,17 +1,23 @@
+//! Loads the data files from disk.
+//!
+//! What things do is handed to the rules as [simulation::Definitions].
+//! How things look, such as materials, stays here.
+
 use bevy::app::App;
 use bevy::prelude::{AppExtStates, Plugin};
 use leafwing_manifest::plugin::{ManifestPlugin, RegisterManifest};
 
+mod fluid;
 mod manifests;
-pub mod required_constants;
+mod tile_surface;
 mod unit_race;
 
-pub use leafwing_manifest::asset_state::SimpleAssetState;
-pub use leafwing_manifest::identifier::Id;
+use leafwing_manifest::asset_state::SimpleAssetState;
+
+pub use fluid::{FluidDataManifest, FluidLook};
 pub use manifests::AllDataManifests;
-pub use manifests::fluid::{FluidData, FluidDataManifest};
-pub use manifests::tile_surface::{TileSurfaceData, TileSurfaceDataManifest};
-pub use unit_race::{UnitRace, UnitRaceManifest};
+pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceLook};
+pub use unit_race::UnitRaceManifest;
 
 pub struct DataPlugin;
 impl Plugin for DataPlugin {
@@ -26,7 +32,7 @@ impl Plugin for DataPlugin {
 
 #[cfg(test)]
 mod tests {
-    use crate::DataPlugin;
+    use super::DataPlugin;
     use bevy::log::LogPlugin;
     use bevy::prelude::*;
     use bevy::state::app::StatesPlugin;

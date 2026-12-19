@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 
-use data::required_constants::FLUID_LAVA;
-use types::{GameMap, Hex, TileData};
+use crate::{GameMap, Hex, TileData};
 
 pub struct FindPathParams {
     pub max_distance: u8,
@@ -39,14 +38,10 @@ fn cost_inner(from: &TileData, to: &TileData, params: &FindPathParams) -> Option
         return None;
     }
 
-    if let Some(fluid) = &to.fluid {
-        if fluid.kind == FLUID_LAVA {
-            return None;
-        }
-
-        if params.max_fluid_height < fluid.height {
-            return None;
-        }
+    if let Some(fluid) = &to.fluid
+        && params.max_fluid_height < fluid.height
+    {
+        return None;
     }
 
     if params.max_jump < from.height.abs_diff(to.height) {
@@ -59,12 +54,12 @@ fn cost_inner(from: &TileData, to: &TileData, params: &FindPathParams) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use data::required_constants::{FLUID_LAVA, FLUID_WATER};
-    use data::{Id, TileSurfaceData, required_constants};
+    use crate::{Fluid, FluidData, Id, TileSurfaceData};
     use pretty_assertions::assert_eq;
-    use types::Fluid;
 
-    const TILE_GRASS: Id<TileSurfaceData> = required_constants::SURFACE_GRASS;
+    const TILE_GRASS: Id<TileSurfaceData> = Id::from_name("Grass");
+    const FLUID_WATER: Id<FluidData> = Id::from_name("Water");
+    const FLUID_LAVA: Id<FluidData> = Id::from_name("Lava");
 
     #[must_use]
     fn tile(height: u8, surface: Id<TileSurfaceData>, fluid: Option<Fluid>) -> TileData {
@@ -152,7 +147,7 @@ mod tests {
             TILE_GRASS,
             Fluid {
                 height: 2,
-                kind: FLUID_LAVA,
+                kind: FLUID_WATER,
             }
             .into(),
         );
@@ -164,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn traversing_lava_fails() {
+    fn passing_through_shallow_lava_works() {
         let from = tile(2, TILE_GRASS, None);
         let to = tile(
             1,
@@ -178,6 +173,6 @@ mod tests {
         let params = params(10, 10);
 
         let result = cost_inner(&from, &to, &params);
-        assert_eq!(None, result);
+        assert_eq!(Some(1), result);
     }
 }

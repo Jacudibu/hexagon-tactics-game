@@ -1,0 +1,63 @@
+use crate::Id;
+use std::collections::HashMap;
+
+/// All definitions of one kind, such as every [TileSurfaceData], keyed by their [Id].
+///
+/// Definitions describe what things do in the game rules. They are read from the data files,
+/// which also describe how things look. The looks are not part of the rules and stay with the client.
+#[derive(Debug)]
+pub struct Definitions<T> {
+    items: HashMap<Id<T>, T>,
+}
+
+impl<T> Default for Definitions<T> {
+    fn default() -> Self {
+        Self {
+            items: HashMap::new(),
+        }
+    }
+}
+
+impl<T> Definitions<T> {
+    #[must_use]
+    pub fn get(&self, id: Id<T>) -> Option<&T> {
+        self.items.get(&id)
+    }
+
+    pub fn insert(&mut self, id: Id<T>, definition: T) {
+        self.items.insert(id, definition);
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Id<T>, &T)> {
+        self.items.iter().map(|(id, definition)| (*id, definition))
+    }
+}
+
+impl<T> FromIterator<(Id<T>, T)> for Definitions<T> {
+    fn from_iter<I: IntoIterator<Item = (Id<T>, T)>>(iter: I) -> Self {
+        Self {
+            items: iter.into_iter().collect(),
+        }
+    }
+}
+
+/// The surface of a map tile, such as grass or stone.
+#[derive(Debug, PartialEq)]
+pub struct TileSurfaceData {
+    pub name: String,
+    pub description: String,
+}
+
+/// A fluid which may cover a map tile, such as water or lava.
+#[derive(Debug, PartialEq)]
+pub struct FluidData {
+    pub name: String,
+    pub description: String,
+}
+
+/// The race of a unit.
+#[derive(Debug, PartialEq)]
+pub struct UnitRace {
+    pub name: String,
+    pub description: String,
+}

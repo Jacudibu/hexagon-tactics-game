@@ -1,14 +1,14 @@
+use crate::data::{AllDataManifests, FluidLook, TileSurfaceLook};
 use crate::load::HexagonMeshes;
 use crate::map::{HEX_LAYOUT, MapState, calculate_fluid_height};
 use crate::{AppState, map};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use data::{AllDataManifests, FluidData, TileSurfaceData, required_constants};
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
+use simulation::{Fluid, GameMap, Id, TileData, TileSurfaceData};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use types::{Fluid, GameMap, TileData};
 
 /// Handles spawning & despawning maps, triggered by sending [LoadMapCommand] and [UnloadMapCommand].
 pub struct MapSpawningPlugin;
@@ -33,8 +33,14 @@ impl Plugin for MapSpawningPlugin {
 /// If another map is already loaded, it will be despawned before actually loading the specified map.
 #[derive(Message, Clone)]
 pub enum LoadMapCommand {
-    Empty { radius: u8 },
-    Path { path: PathBuf },
+    /// A flat map where every tile has the given `surface`.
+    Empty {
+        radius: u8,
+        surface: Id<TileSurfaceData>,
+    },
+    Path {
+        path: PathBuf,
+    },
 }
 
 /// Send this [Message] to trigger unloading an existing map.
@@ -74,10 +80,10 @@ pub fn load_map_command_listener(
     }
 
     let map = match &message {
-        LoadMapCommand::Empty { radius } => GameMap {
+        LoadMapCommand::Empty { radius, surface } => GameMap {
             radius: *radius,
             tiles: HexagonalMap::new(Hex::ZERO, *radius as u32, |_hex| TileData {
-                surface: required_constants::SURFACE_GRASS,
+                surface: *surface,
                 height: 1,
                 fluid: None,
             }),
@@ -129,7 +135,7 @@ fn spawn_map(
     for (hex, tile_data) in map.tiles.iter() {
         let pos = HEX_LAYOUT.hex_to_world_pos(hex);
 
-        let Some(surface_data) = manifests.tiles.items.get(&tile_data.surface) else {
+        let Some(surface_data) = manifests.tiles.looks.get(&tile_data.surface) else {
             error!(
                 "Unable to find surface {:?} for tile {hex:?}",
                 tile_data.surface
@@ -175,7 +181,7 @@ fn spawn_map(
         };
 
         let fluid = if let Some(fluid) = &tile_data.fluid {
-            let Some(fluid_data) = manifests.fluids.items.get(&fluid.kind) else {
+            let Some(fluid_data) = manifests.fluids.looks.get(&fluid.kind) else {
                 error!(
                     "Unable to find fluid {:?} for tile {hex:?}",
                     tile_data.surface
@@ -221,7 +227,7 @@ pub fn spawn_side(
     hex: Hex,
     tile_data: &TileData,
     tile_parent: Entity,
-    surface: &TileSurfaceData,
+    surface: &TileSurfaceLook,
 ) -> Entity {
     commands
         .spawn((
@@ -248,7 +254,7 @@ pub fn spawn_fluid(
     tile_data: &TileData,
     tile_parent: Entity,
     fluid: &Fluid,
-    fluid_data: &FluidData,
+    fluid_data: &FluidLook,
 ) -> Entity {
     commands
         .spawn((

@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::data::{FluidDataManifest, TileSurfaceDataManifest};
 use crate::map::{LoadMapCommand, UnloadMapCommand};
 use crate::map_editor::map_editor_history::{RedoCommand, UndoCommand};
 use crate::map_editor::map_editor_tool::MapEditorTool;
@@ -9,9 +10,8 @@ use bevy::feathers::theme::ThemedText;
 use bevy::prelude::*;
 use bevy::state::state::FreelyMutableState;
 use bevy::ui_widgets::Activate;
-use data::{FluidData, FluidDataManifest, Id, TileSurfaceData, TileSurfaceDataManifest};
+use simulation::{FluidData, GameMap, Id, TileSurfaceData};
 use std::env::current_dir;
-use types::GameMap;
 
 pub struct MapEditorUiPlugin;
 impl Plugin for MapEditorUiPlugin {
@@ -114,9 +114,9 @@ fn spawn_surface_buttons(
         .spawn_scene(surface_buttons_parent(parent.entity()))
         .id();
 
-    for (id, data) in &surface_data.items {
+    for (id, data) in surface_data.definitions.iter() {
         let child = commands
-            .spawn_scene(single_surface_button(*id, &data.name))
+            .spawn_scene(single_surface_button(id, &data.name))
             .id();
         commands.entity(parent).add_child(child);
     }
@@ -148,9 +148,9 @@ fn spawn_fluid_buttons(
     let parent = commands
         .spawn_scene(fluid_buttons_parent(parent.entity()))
         .id();
-    for (id, data) in &fluid_data.items {
+    for (id, data) in fluid_data.definitions.iter() {
         let child = commands
-            .spawn_scene(single_fluid_kind_button(*id, &data.name))
+            .spawn_scene(single_fluid_kind_button(id, &data.name))
             .id();
         commands.entity(parent).add_child(child);
     }

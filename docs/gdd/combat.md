@@ -17,7 +17,7 @@
 - [ ] Skills with knockback push units, also into fluids
 - [ ] Pushing a unit towards an occupied tile does nothing for now (collision damage or shoving the other unit along remain candidates for later)
 - Apart from movement and falling, height has no effect for now
-- [ ] Water and acid can be crossed up to waist depth; lava blocks movement (see maps.md)
+- [ ] Fluids can be crossed up to one tile deep (see maps.md)
 - [ ] A tile may only ever be occupied by one unit
 - [ ] Units can move through allies, but not through enemies
 - [ ] Win condition: kill all enemies (for the foreseeable future)

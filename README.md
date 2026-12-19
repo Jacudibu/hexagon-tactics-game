@@ -13,16 +13,15 @@ commercial product.
 ```
 root
 ├── apps
-│   └── game              -- entrypoint for the client executable. Parses command line args.
+│   └── game              -- entrypoint for the game executable. Parses command line args.
 ├── assets
 ├── crates
-│   ├── client            -- bevy-based game frontend. Non-authorative. Rendering & UserInput.
-│   ├── server            -- bevy-based game backend. Authoritative. Executes simulation.
-│   └── shared
-│       ├── data          -- defines types for static game data which may be loaded from disk.
-│       ├── persistence   -- saving & loading game session data to and from persistent memory.
-│       ├── protocol      -- collection of all messages sent between client and server.
-│       ├── simulation    -- deterministic game rules engine for local number crunching like pathfinding and damage calculation.
-│       └── types         -- Shared structs used across the project. Dumb data only.
+│   ├── client            -- bevy-based game: rendering, user input, UI, the map editor and loading data files.
+│   ├── persistence       -- saving & loading game data, and migrating older save formats.
+│   └── simulation        -- game rules and the plain data they work on. Does not depend on Bevy.
 └── docs
+    ├── adr               -- architecture decision records.
+    └── gdd               -- game design document.
 ```
+
+See [docs/adr/0003-project-structure.md](docs/adr/0003-project-structure.md) for details.

@@ -1,12 +1,11 @@
 use crate::map;
+use crate::map::TileChangeRequest;
 use crate::map_editor::map_editor_history::{
     HistoryAction, HistoryActionTrait, TrackHistoryAction,
 };
 use crate::map_editor::map_editor_tool::{MapEditorTool, SelectedTiles, register_tool};
 use bevy::prelude::*;
-use data::{FluidData, Id};
-use protocol::TileChangeRequest;
-use types::{Fluid, GameMap, Hex, TileData};
+use simulation::{Fluid, FluidData, GameMap, Hex, Id, TileData};
 
 #[derive(Message, Clone)]
 pub struct SetFluid {
@@ -77,21 +76,14 @@ fn set_fluid(
             Some(fluid) => (fluid.height, fluid_id),
         };
 
-        if tool_data.direction > 0 {
-            if fluid_height + tile_data.height >= map::MAX_HEIGHT {
-                continue;
-            }
-        } else {
-            if fluid_height == 0 {
-                continue;
-            }
-        }
+        let Some(new_fluid_height) =
+            next_fluid_height(tile_data.height, fluid_height, tool_data.direction)
+        else {
+            continue;
+        };
 
         before.push((fluid_height, fluid_kind));
-        after.push((
-            fluid_height.saturating_add_signed(tool_data.direction),
-            fluid_id,
-        ));
+        after.push((new_fluid_height, fluid_id));
         positions.push(*hex);
     }
 
@@ -109,6 +101,21 @@ fn set_fluid(
     history_writer.write(TrackHistoryAction(
         HistoryAction::SetFluid(action).reverse(),
     ));
+}
+
+/// The fluid height after raising (positive `direction`) or lowering it,
+/// or `None` if the fluid on this tile can't change in that direction.
+#[must_use]
+fn next_fluid_height(tile_height: u8, fluid_height: u8, direction: i8) -> Option<u8> {
+    if direction > 0 {
+        if fluid_height >= map::MAX_FLUID_HEIGHT || fluid_height + tile_height >= map::MAX_HEIGHT {
+            return None;
+        }
+    } else if fluid_height == 0 {
+        return None;
+    }
+
+    Some(fluid_height.saturating_add_signed(direction))
 }
 
 fn apply_set_fluid(
@@ -140,5 +147,49 @@ fn apply_set_fluid(
                 },
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_fluid_height;
+    use crate::map;
+
+    #[test]
+    fn raising_adds_fluid_to_a_dry_tile() {
+        assert_eq!(Some(1), next_fluid_height(5, 0, 1));
+    }
+
+    #[test]
+    fn raising_stops_at_max_fluid_height() {
+        assert_eq!(None, next_fluid_height(5, map::MAX_FLUID_HEIGHT, 1));
+    }
+
+    #[test]
+    fn raising_a_fluid_deeper_than_allowed_fails() {
+        assert_eq!(None, next_fluid_height(5, map::MAX_FLUID_HEIGHT + 1, 1));
+    }
+
+    #[test]
+    fn raising_stops_at_max_height() {
+        assert_eq!(None, next_fluid_height(map::MAX_HEIGHT, 0, 1));
+    }
+
+    #[test]
+    fn lowering_removes_fluid() {
+        assert_eq!(Some(0), next_fluid_height(5, 1, -1));
+    }
+
+    #[test]
+    fn lowering_a_dry_tile_fails() {
+        assert_eq!(None, next_fluid_height(5, 0, -1));
+    }
+
+    #[test]
+    fn lowering_works_on_fluids_deeper_than_allowed() {
+        assert_eq!(
+            Some(map::MAX_FLUID_HEIGHT),
+            next_fluid_height(5, map::MAX_FLUID_HEIGHT + 1, -1)
+        );
     }
 }

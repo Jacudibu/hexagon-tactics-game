@@ -6,4 +6,3 @@ version.workspace = true
 [dependencies]
 # Internal dependencies
 client.workspace = true
-server.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "persistence"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hexx = { workspace = true }
+ron = { workspace = true }
+serde = { workspace = true }
+log = { workspace = true }
+
+# Internal crates
+simulation = { workspace = true }

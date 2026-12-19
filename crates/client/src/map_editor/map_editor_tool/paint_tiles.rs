@@ -1,12 +1,11 @@
+use crate::map::TileChangeRequest;
 use crate::map_editor::map_editor_history::{
     HistoryAction, HistoryActionTrait, TrackHistoryAction,
 };
 use crate::map_editor::map_editor_tool::{MapEditorTool, SelectedTiles, register_tool};
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
-use data::{Id, TileSurfaceData};
-use protocol::TileChangeRequest;
-use types::{GameMap, Hex, TileData};
+use simulation::{GameMap, Hex, Id, TileData, TileSurfaceData};
 
 #[derive(Message, Clone)]
 pub struct PaintTiles {
