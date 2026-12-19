@@ -1,3 +1,4 @@
+use crate::map::TileChangeRequest;
 use crate::map_editor::map_editor_history::{
     HistoryAction, HistoryActionTrait, TrackHistoryAction,
 };
@@ -5,7 +6,6 @@ use crate::map_editor::map_editor_tool::raise_tiles::RaiseTiles;
 use crate::map_editor::map_editor_tool::{MapEditorTool, SelectedTiles};
 use crate::map_editor::map_editor_tool::{raise_tiles, register_tool};
 use bevy::prelude::*;
-use protocol::TileChangeRequest;
 use types::{GameMap, Hex, TileData};
 
 pub struct LowerTilesPlugin;

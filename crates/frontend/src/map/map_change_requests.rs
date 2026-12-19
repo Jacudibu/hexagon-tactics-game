@@ -1,13 +1,29 @@
 use bevy::app::{App, Plugin, Update};
 use bevy::log::error;
-use bevy::prelude::{MessageWriter, PopulatedMessageReader, ResMut};
+use bevy::prelude::{Message, MessageWriter, PopulatedMessageReader, ResMut};
+use hexx::Hex;
 use hexx::storage::HexStore;
-use protocol::{TileChangeRequest, TileChangedEvent};
-use types::GameMap;
+use types::{GameMap, TileData};
 
-/// Listens to [TileChangeRequest]s in order to push those changes into the existing tile entities.
-pub struct MapChangeTilePlugin;
-impl Plugin for MapChangeTilePlugin {
+/// Command message used to request changes to the [GameMap].
+#[derive(Message)]
+pub struct TileChangeRequest {
+    pub hex: Hex,
+    pub new_data: TileData,
+}
+
+/// Result message emitted when a tile on the [GameMap] has changed.
+#[derive(Message)]
+pub struct TileChangedEvent {
+    pub hex: Hex,
+    #[expect(dead_code, reason = "not read anywhere yet")]
+    pub old_data: TileData,
+    pub new_data: TileData,
+}
+
+/// Applies [TileChangeRequest]s to the [GameMap] and emits a [TileChangedEvent] for each applied change.
+pub struct MapChangeRequestPlugin;
+impl Plugin for MapChangeRequestPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<TileChangedEvent>();
         app.add_message::<TileChangeRequest>();

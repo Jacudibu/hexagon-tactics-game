@@ -2199,20 +2199,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
-name = "client"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "bevy_rts_camera",
- "data",
- "hexx",
- "persistence",
- "protocol",
- "simulation",
- "types",
-]
-
-[[package]]
 name = "clipboard-win"
 version = "5.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2796,6 +2782,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
+name = "frontend"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_rts_camera",
+ "data",
+ "hexx",
+ "persistence",
+ "types",
+]
+
+[[package]]
 name = "funty"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2875,8 +2873,7 @@ dependencies = [
 name = "game"
 version = "0.1.0"
 dependencies = [
- "client",
- "server",
+ "frontend",
 ]
 
 [[package]]
@@ -4633,15 +4630,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
-name = "protocol"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "hexx",
- "types",
-]
-
-[[package]]
 name = "pxfm"
 version = "0.1.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5048,19 +5036,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7523beb55eece201a2356bee0bbca0d1ab466c14c07703b2e0ee6d42cb0c2c"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "server"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "data",
- "hexx",
- "persistence",
- "protocol",
- "simulation",
- "types",
 ]
 
 [[package]]

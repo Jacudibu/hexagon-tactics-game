@@ -1,10 +1,9 @@
 use crate::load::HexagonMeshes;
 use crate::map;
 use crate::map::map_spawning::{HexagonMeshComponent, MapTileEntities, MapTileEntityBundle};
-use crate::map::{MapState, map_spawning};
+use crate::map::{MapState, TileChangedEvent, map_spawning};
 use bevy::prelude::*;
 use data::{AllDataManifests, FluidDataManifest, TileSurfaceData};
-use protocol::TileChangedEvent;
 use types::{GameMap, Hex, TileData};
 
 pub struct MapChangeTilePlugin;

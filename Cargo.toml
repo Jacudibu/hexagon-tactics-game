@@ -2,9 +2,7 @@
 resolver = "3"
 members = [
     "apps/game",
-    "crates/client",
-    "crates/server",
-    "crates/shared/*"
+    "crates/*",
 ]
 
 [workspace.package]
@@ -16,26 +14,18 @@ bevy = { version = "0.20.1", features = ["debug", "bevy_feathers", "mesh_picking
 bevy_ecs = { version = "0.20.1", features = ["debug"] }
 bevy_ecs_macros = "0.20.1"
 bevy_rts_camera = "0.15.0"
-bytes = "1.12.2"
 hexx = { git = "https://github.com/ManevilleF/hexx.git", branch = "main", features = ["serde", "algorithms"] }
 log = "0.4.35"
-postcard = { version = "1.1.3", features = ["alloc"] }
 pretty_assertions = "1.4.1"
 ron = "0.12.3"
 rstest = "0.29.1"
 serde = { version = "1.0.230", features = ["derive"] }
 tracing = "0.1.45"
-tracing-subscriber = { version = "0.3.24", features = ["default", "env-filter"] }
-thiserror = "2.0.21"
-# dangerous-configuration allows us to ignore TLS certificates for the time being
-wtransport = { version = "0.7.2", features = ["default", "dangerous-configuration"] }
 leafwing_manifest = { version = "0.8.0", features = ["ron"] }
 
-# Internal depedencies
-client = { path = "crates/client" }
-data = { path = "crates/shared/data" }
-persistence = { path = "crates/shared/persistence" }
-protocol = { path = "crates/shared/protocol" }
-server = { path = "crates/server" }
-simulation = { path = "crates/shared/simulation" }
-types = { path = "crates/shared/types" }
+# Internal dependencies
+data = { path = "crates/data" }
+frontend = { path = "crates/frontend" }
+persistence = { path = "crates/persistence" }
+simulation = { path = "crates/simulation" }
+types = { path = "crates/types" }

@@ -1,10 +1,9 @@
 use crate::TileData;
-use bevy_ecs_macros::Resource;
 use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
 
 /// An individual map on which a combat encounter may occur.
-#[cfg_attr(feature = "bevy", derive(Resource))]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs_macros::Resource))]
 pub struct GameMap {
     pub radius: u8,
     pub tiles: HexagonalMap<TileData>,

@@ -1,3 +1,4 @@
+use crate::map::TileChangeRequest;
 use crate::map_editor::map_editor_history::{
     HistoryAction, HistoryActionTrait, TrackHistoryAction,
 };
@@ -5,7 +6,6 @@ use crate::map_editor::map_editor_tool::{MapEditorTool, SelectedTiles, register_
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
 use data::{Id, TileSurfaceData};
-use protocol::TileChangeRequest;
 use types::{GameMap, Hex, TileData};
 
 #[derive(Message, Clone)]

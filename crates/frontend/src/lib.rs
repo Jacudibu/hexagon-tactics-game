@@ -13,13 +13,11 @@ use crate::map_editor::MapEditorPlugin;
 use crate::ui::GuiSettingsPlugin;
 use bevy::prelude::*;
 use data::DataPlugin;
-use protocol::ProtocolPlugin;
 
-pub fn create_client_app() -> App {
+pub fn create_app() -> App {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
         .add_plugins(DataPlugin)
-        .add_plugins(ProtocolPlugin)
         .add_plugins(LoadPlugin)
         .add_plugins(GuiSettingsPlugin)
         .add_plugins(CameraPlugin)

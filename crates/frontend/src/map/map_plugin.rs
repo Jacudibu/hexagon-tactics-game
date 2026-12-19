@@ -1,3 +1,4 @@
+use crate::map::map_change_requests::MapChangeRequestPlugin;
 use crate::map::map_change_tiles::MapChangeTilePlugin;
 use crate::map::map_gizmos::MapGizmosPlugin;
 use crate::map::map_highlighting::MapHighlightPlugin;
@@ -34,6 +35,7 @@ impl Plugin for MapPlugin {
 
         app.add_plugins(MapHighlightPlugin);
         app.add_plugins(MapSpawningPlugin);
+        app.add_plugins(MapChangeRequestPlugin);
         app.add_plugins(MapChangeTilePlugin);
         app.add_plugins(MapTilePickingPlugin);
         app.add_plugins(MapGizmosPlugin);

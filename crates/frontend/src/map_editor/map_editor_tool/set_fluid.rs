@@ -1,11 +1,11 @@
 use crate::map;
+use crate::map::TileChangeRequest;
 use crate::map_editor::map_editor_history::{
     HistoryAction, HistoryActionTrait, TrackHistoryAction,
 };
 use crate::map_editor::map_editor_tool::{MapEditorTool, SelectedTiles, register_tool};
 use bevy::prelude::*;
 use data::{FluidData, Id};
-use protocol::TileChangeRequest;
 use types::{Fluid, GameMap, Hex, TileData};
 
 #[derive(Message, Clone)]
