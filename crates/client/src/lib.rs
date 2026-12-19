@@ -14,7 +14,7 @@ use crate::ui::GuiSettingsPlugin;
 use bevy::prelude::*;
 use data::DataPlugin;
 
-pub fn create_app() -> App {
+pub fn create_client_app() -> App {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
         .add_plugins(DataPlugin)

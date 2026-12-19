@@ -24,8 +24,8 @@ tracing = "0.1.45"
 leafwing_manifest = { version = "0.8.0", features = ["ron"] }
 
 # Internal dependencies
+client = { path = "crates/client" }
 data = { path = "crates/data" }
-frontend = { path = "crates/frontend" }
 persistence = { path = "crates/persistence" }
 simulation = { path = "crates/simulation" }
 types = { path = "crates/types" }

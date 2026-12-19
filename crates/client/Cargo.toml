@@ -1,5 +1,5 @@
 [package]
-name = "frontend"
+name = "client"
 edition.workspace = true
 version.workspace = true
 

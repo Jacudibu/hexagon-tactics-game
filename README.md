@@ -16,8 +16,8 @@ root
 │   └── game              -- entrypoint for the game executable. Parses command line args.
 ├── assets
 ├── crates
+│   ├── client            -- bevy-based game: rendering, user input, UI and the map editor.
 │   ├── data              -- defines types for static game data which may be loaded from disk.
-│   ├── frontend          -- bevy-based game: rendering, user input, UI and the map editor.
 │   ├── persistence       -- saving & loading game session data to and from persistent memory.
 │   ├── simulation        -- deterministic game rules engine for local number crunching like pathfinding and damage calculation.
 │   └── types             -- Shared structs used across the project. Dumb data only.

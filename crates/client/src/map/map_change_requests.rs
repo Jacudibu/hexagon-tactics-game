@@ -16,8 +16,7 @@ pub struct TileChangeRequest {
 #[derive(Message)]
 pub struct TileChangedEvent {
     pub hex: Hex,
-    #[expect(dead_code, reason = "not read anywhere yet")]
-    pub old_data: TileData,
+    pub _old_data: TileData,
     pub new_data: TileData,
 }
 
@@ -57,7 +56,7 @@ fn change_request_listener(
 
         change_events.write(TileChangedEvent {
             hex: request.hex,
-            old_data,
+            _old_data: old_data,
             new_data,
         });
     }

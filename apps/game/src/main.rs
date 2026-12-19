@@ -1,3 +1,3 @@
 fn main() {
-    frontend::create_app().run();
+    client::create_client_app().run();
 }
