@@ -6,16 +6,16 @@ use serde::{Deserialize, Serialize};
 use simulation::{Definitions, FluidData, Id};
 use std::collections::HashMap;
 
-/// How a [FluidData] looks.
+/// The visuals of a [FluidData].
 #[derive(Debug)]
-pub struct FluidLook {
+pub struct FluidVisuals {
     pub top: Handle<StandardMaterial>,
 }
 
 #[derive(Debug, Resource)]
 pub struct FluidDataManifest {
     pub definitions: Definitions<FluidData>,
-    pub looks: HashMap<Id<FluidData>, FluidLook>,
+    pub visuals: HashMap<Id<FluidData>, FluidVisuals>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -33,7 +33,7 @@ pub struct RawFluidManifest {
 impl Manifest for FluidDataManifest {
     type RawManifest = RawFluidManifest;
     type RawItem = RawFluid;
-    type Item = FluidLook;
+    type Item = FluidVisuals;
     type ConversionError = std::convert::Infallible;
 
     const FORMAT: ManifestFormat = ManifestFormat::Ron;
@@ -43,14 +43,14 @@ impl Manifest for FluidDataManifest {
         world: &mut World,
     ) -> Result<Self, Self::ConversionError> {
         let mut definitions = Definitions::default();
-        let mut looks = HashMap::new();
+        let mut visuals = HashMap::new();
 
         for raw in raw_manifest.items {
             let id = Id::from_name(&raw.name);
 
-            looks.insert(
+            visuals.insert(
                 id,
-                FluidLook {
+                FluidVisuals {
                     top: parse_raw_material(raw.top, world),
                 },
             );
@@ -63,10 +63,13 @@ impl Manifest for FluidDataManifest {
             );
         }
 
-        Ok(Self { definitions, looks })
+        Ok(Self {
+            definitions,
+            visuals,
+        })
     }
 
     fn get(&self, id: leafwing_manifest::identifier::Id<Self::Item>) -> Option<&Self::Item> {
-        self.looks.get(&Id::from_raw(id.raw()))
+        self.visuals.get(&Id::from_raw(id.raw()))
     }
 }

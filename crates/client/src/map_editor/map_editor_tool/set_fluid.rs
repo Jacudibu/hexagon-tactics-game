@@ -10,8 +10,10 @@ use simulation::{Fluid, FluidData, GameMap, Hex, Id, TileData};
 #[derive(Message, Clone)]
 pub struct SetFluid {
     pub positions: Vec<Hex>,
-    pub before: Vec<(u8, Id<FluidData>)>,
-    pub after: Vec<(u8, Id<FluidData>)>,
+    /// The fluid on each tile before the change, `None` for a dry tile.
+    pub before: Vec<Option<Fluid>>,
+    /// The fluid on each tile after the change, `None` for a dry tile.
+    pub after: Vec<Option<Fluid>>,
 }
 
 #[derive(Resource)]
@@ -71,10 +73,7 @@ fn set_fluid(
     for hex in selected_tiles.tiles.iter() {
         let tile_data = map.get_tile_unchecked(*hex);
 
-        let (fluid_height, fluid_kind) = match &tile_data.fluid {
-            None => (0, fluid_id), // kind doesn't matter, option feels overkill
-            Some(fluid) => (fluid.height, fluid_id),
-        };
+        let fluid_height = tile_data.fluid.as_ref().map_or(0, |fluid| fluid.height);
 
         let Some(new_fluid_height) =
             next_fluid_height(tile_data.height, fluid_height, tool_data.direction)
@@ -82,8 +81,8 @@ fn set_fluid(
             continue;
         };
 
-        before.push((fluid_height, fluid_kind));
-        after.push((new_fluid_height, fluid_id));
+        before.push(tile_data.fluid.clone());
+        after.push(fluid_with_height(new_fluid_height, fluid_id));
         positions.push(*hex);
     }
 
@@ -101,6 +100,15 @@ fn set_fluid(
     history_writer.write(TrackHistoryAction(
         HistoryAction::SetFluid(action).reverse(),
     ));
+}
+
+/// A fluid of the given `kind` and `height`, or `None` for height 0.
+#[must_use]
+fn fluid_with_height(height: u8, kind: Id<FluidData>) -> Option<Fluid> {
+    match height {
+        0 => None,
+        height => Some(Fluid { height, kind }),
+    }
 }
 
 /// The fluid height after raising (positive `direction`) or lowering it,
@@ -124,18 +132,10 @@ fn apply_set_fluid(
     map: Res<GameMap>,
 ) {
     for message in messages.read() {
-        for (pos, (height, kind)) in message.positions.iter().zip(&message.after) {
+        for (pos, new_fluid) in message.positions.iter().zip(&message.after) {
             let Some(tile) = map.get_tile(*pos) else {
                 error!("Unable to get tile at {pos:?}");
                 return;
-            };
-
-            let new_fluid = match height {
-                0 => None,
-                x => Some(Fluid {
-                    height: *x,
-                    kind: *kind,
-                }),
             };
 
             change_requests.write(TileChangeRequest {
@@ -143,7 +143,7 @@ fn apply_set_fluid(
                 new_data: TileData {
                     height: tile.height,
                     surface: tile.surface,
-                    fluid: new_fluid,
+                    fluid: new_fluid.clone(),
                 },
             });
         }
@@ -152,8 +152,23 @@ fn apply_set_fluid(
 
 #[cfg(test)]
 mod tests {
-    use super::next_fluid_height;
+    use super::{fluid_with_height, next_fluid_height};
     use crate::map;
+    use simulation::{FluidData, Id};
+
+    const WATER: Id<FluidData> = Id::from_name("Water");
+
+    #[test]
+    fn fluid_with_height_0_is_none() {
+        assert!(fluid_with_height(0, WATER).is_none());
+    }
+
+    #[test]
+    fn fluid_with_height_keeps_height_and_kind() {
+        let fluid = fluid_with_height(1, WATER).expect("fluid should exist");
+        assert_eq!(1, fluid.height);
+        assert_eq!(WATER, fluid.kind);
+    }
 
     #[test]
     fn raising_adds_fluid_to_a_dry_tile() {

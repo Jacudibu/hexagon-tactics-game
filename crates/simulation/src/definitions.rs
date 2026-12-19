@@ -4,7 +4,7 @@ use std::collections::HashMap;
 /// All definitions of one kind, such as every [TileSurfaceData], keyed by their [Id].
 ///
 /// Definitions describe what things do in the game rules. They are read from the data files,
-/// which also describe how things look. The looks are not part of the rules and stay with the client.
+/// which also describe visuals. The visuals are not part of the rules and stay with the client.
 #[derive(Debug)]
 pub struct Definitions<T> {
     items: HashMap<Id<T>, T>,

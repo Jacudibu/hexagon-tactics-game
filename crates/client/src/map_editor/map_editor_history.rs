@@ -1,12 +1,13 @@
 use crate::AppState;
+use crate::map::MapState;
 use crate::map_editor::map_editor_tool::lower_tiles::LowerTiles;
 use crate::map_editor::map_editor_tool::paint_tiles::PaintTiles;
 use crate::map_editor::map_editor_tool::raise_tiles::RaiseTiles;
 use crate::map_editor::map_editor_tool::set_fluid::SetFluid;
 use bevy::app::App;
 use bevy::prelude::{
-    IntoScheduleConfigs, Message, MessageReader, MessageWriter, Plugin, ResMut, Resource, Update,
-    in_state, on_message,
+    IntoScheduleConfigs, Message, MessageReader, MessageWriter, OnEnter, Plugin, ResMut, Resource,
+    Update, in_state, on_message,
 };
 
 pub struct MapEditorHistoryPlugin;
@@ -25,7 +26,14 @@ impl Plugin for MapEditorHistoryPlugin {
             )
                 .run_if(in_state(AppState::MapEditor)),
         );
+        // Old actions don't apply to a newly loaded map.
+        app.add_systems(OnEnter(MapState::Spawning), clear_history);
     }
+}
+
+fn clear_history(mut history: ResMut<MapEditorHistory>) {
+    history.undo.clear();
+    history.redo.clear();
 }
 
 #[derive(Clone)]
@@ -145,4 +153,41 @@ fn execute_history_action(
             set_fluid_writer.write(action);
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map_editor::map_editor_tool::raise_tiles::RaiseTiles;
+    use bevy::prelude::{AppExtStates, NextState};
+    use bevy::state::app::StatesPlugin;
+
+    #[test]
+    fn loading_a_map_clears_the_history() {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin);
+        app.init_state::<AppState>();
+        app.init_state::<MapState>();
+        app.add_plugins(MapEditorHistoryPlugin);
+
+        let action = HistoryAction::RaiseTiles(RaiseTiles {
+            positions: Vec::new(),
+            before: Vec::new(),
+            after: Vec::new(),
+        });
+        {
+            let mut history = app.world_mut().resource_mut::<MapEditorHistory>();
+            history.undo.push(action.clone());
+            history.redo.push(action);
+        }
+
+        app.world_mut()
+            .resource_mut::<NextState<MapState>>()
+            .set(MapState::Spawning);
+        app.update();
+
+        let history = app.world().resource::<MapEditorHistory>();
+        assert!(history.undo.is_empty());
+        assert!(history.redo.is_empty());
+    }
 }

@@ -1,5 +1,5 @@
 use crate::map::map_spawning::HexagonMeshComponent;
-use bevy::picking::pointer::PointerInteraction;
+use bevy::picking::pointer::{PointerButton, PointerInteraction};
 use bevy::prelude::*;
 use simulation::Hex;
 
@@ -83,6 +83,11 @@ fn handle_tile_click(
     mut on_tile_clicked: MessageWriter<OnTileClicked>,
 ) {
     for pointer in events.read() {
+        // Right and middle clicks control the camera.
+        if pointer.button != PointerButton::Primary {
+            continue;
+        }
+
         let Ok(tile) = tiles.get(pointer.entity) else {
             continue;
         };
