@@ -2,15 +2,15 @@
 
 use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
-use crate::battle::StartBattleCommand;
+use crate::battle::{PlaceUnitCommand, StartBattleCommand, StartTurnsCommand};
 use crate::data::MonsterManifest;
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
     BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id,
-    Monster, Run, STARTING_SQUAD_SIZE, SpawnTiles, TeamId, TileData, UnitClass, UnitDefinitions,
-    UnitRace, Weapon,
+    Monster, Run, STARTING_SQUAD_SIZE, SpawnSide, SpawnTiles, TeamId, TeamOwner, TileData,
+    UnitClass, UnitDefinitions, UnitRace, Weapon,
 };
 
 fn stats() -> BaseStats {
@@ -146,4 +146,44 @@ pub(super) fn enemy_positions(app: &App) -> Vec<Hex> {
         .filter(|(unit, _)| battle.unit(*unit).unwrap().team == TeamId::Enemy)
         .map(|(_, hex)| hex)
         .collect()
+}
+
+/// Places every squad unit on a free player spawn position.
+pub(super) fn place_squad(app: &mut App) {
+    let battle = app.world().resource::<Battle>();
+    let placements: Vec<(BattleUnitId, Hex)> = battle
+        .unplaced_squad_units()
+        .map(|(unit, _)| unit)
+        .zip(battle.free_spawn_positions(SpawnSide::Player))
+        .collect();
+    for (unit, hex) in placements {
+        app.world_mut()
+            .write_message(PlaceUnitCommand { unit, hex });
+    }
+    app.update();
+    assert_eq!(
+        0,
+        app.world()
+            .resource::<Battle>()
+            .unplaced_squad_units()
+            .count()
+    );
+}
+
+/// An app in a battle whose squad is placed and whose turns have started.
+///
+/// The squad units are faster than the enemies, so a squad unit has the first turn.
+pub(super) fn turns_app() -> App {
+    let mut app = battle_app();
+    place_squad(&mut app);
+    app.world_mut().write_message(StartTurnsCommand);
+    app.update();
+    app
+}
+
+/// Who controls the active unit, if any unit is active.
+pub(super) fn active_unit_owner(app: &App) -> Option<TeamOwner> {
+    let battle = app.world().resource::<Battle>();
+    let turn = battle.active_turn()?;
+    battle.unit(turn.unit).map(|unit| unit.team.owner())
 }

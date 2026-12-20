@@ -90,6 +90,15 @@ struct TeamRingAssets {
     enemy: Handle<StandardMaterial>,
 }
 
+/// The color of a team: the blue of player spawn positions for the player's team, the red of enemy
+/// spawn positions for the enemy team.
+pub(super) fn team_color(team: TeamId) -> Color {
+    match team {
+        TeamId::Player => PLAYER_SPAWN_COLOR,
+        TeamId::Enemy => ENEMY_SPAWN_COLOR,
+    }
+}
+
 impl TeamRingAssets {
     /// The blue of player spawn positions for the player's team, the red of enemy spawn positions for the enemy team.
     fn material(&self, team: TeamId) -> &Handle<StandardMaterial> {
@@ -127,8 +136,8 @@ fn create_team_rings(
 
     commands.insert_resource(TeamRingAssets {
         mesh: meshes.add(mesh),
-        player: material(PLAYER_SPAWN_COLOR),
-        enemy: material(ENEMY_SPAWN_COLOR),
+        player: material(team_color(TeamId::Player)),
+        enemy: material(team_color(TeamId::Enemy)),
     });
 }
 
@@ -211,12 +220,20 @@ struct SpriteAssets<'w> {
 }
 
 impl SpriteAssets<'_> {
-    /// The visuals of a unit's class, or of its monster.
     fn visuals(&self, unit: &Unit) -> Option<&UnitVisuals> {
-        match unit.kind {
-            UnitKind::Humanoid { class, .. } => self.classes.visuals.get(&class),
-            UnitKind::Monster(monster) => self.monsters.visuals.get(&monster),
-        }
+        unit_visuals(unit, &self.classes, &self.monsters)
+    }
+}
+
+/// The visuals of a unit's class, or of its monster.
+pub(super) fn unit_visuals<'a>(
+    unit: &Unit,
+    classes: &'a UnitClassManifest,
+    monsters: &'a MonsterManifest,
+) -> Option<&'a UnitVisuals> {
+    match unit.kind {
+        UnitKind::Humanoid { class, .. } => classes.visuals.get(&class),
+        UnitKind::Monster(monster) => monsters.visuals.get(&monster),
     }
 }
 

@@ -3,8 +3,10 @@ use crate::battle::BattleSystems;
 use crate::battle::unit_sprites::UnitEntity;
 use crate::map::{CursorOnTile, OnTileClicked};
 use bevy::picking::events::PointerClick;
+use bevy::picking::hover::Hovered as PointerHovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
 use bevy::window::Window;
 use simulation::{Battle, BattleUnitId};
 
@@ -15,6 +17,7 @@ use simulation::{Battle, BattleUnitId};
 /// - Clicking a unit, or its tile, selects it. Clicking an empty tile or nothing at all deselects.
 ///   Clicks on UI never reach the tiles or the window, so they change nothing.
 /// - Clicks are handled after the battle's commands, so a click that places a unit selects it.
+/// - UI elements can stand in for a unit, see [UnitProxy].
 ///
 /// Nothing here knows about placing units, so other features, such as choosing targets, can build on it.
 pub(super) struct UnitSelectionPlugin;
@@ -34,7 +37,16 @@ impl Plugin for UnitSelectionPlugin {
                 .run_if(in_state(AppState::Battle))
                 .in_set(BattleSystems::Selection),
         );
+        app.add_observer(select_proxied_unit);
     }
+}
+
+/// A UI element standing in for a unit, such as an entry of the turn order bar: while the pointer is on
+/// it, its unit is hovered instead of the unit on the tile under the cursor, and activating it selects
+/// its unit. It needs the pointer's [PointerHovered] next to it, which feathers buttons have.
+#[derive(Component, Debug)]
+pub struct UnitProxy {
+    pub unit: BattleUnitId,
 }
 
 /// The unit the cursor is on. At most one unit is hovered at a time.
@@ -106,29 +118,50 @@ fn window_click_listener(
     }
 }
 
-/// Hovers the unit on the tile under the cursor, if any.
+/// Selects the unit of an activated [UnitProxy].
+fn select_proxied_unit(
+    activate: On<Activate>,
+    mut commands: Commands,
+    proxies: Query<&UnitProxy>,
+    units: Query<(Entity, &UnitEntity)>,
+    selected: Query<Entity, With<Selected>>,
+) {
+    let Ok(proxy) = proxies.get(activate.entity) else {
+        return;
+    };
+    let target = unit_entity(&units, proxy.unit);
+    mark_only(&mut commands, &selected, target, || Selected);
+}
+
+/// Hovers the unit of the [UnitProxy] under the pointer, or else the unit on the tile under the cursor.
 fn update_hovered(
     mut commands: Commands,
     cursor: Option<Res<CursorOnTile>>,
     battle: Res<Battle>,
+    proxies: Query<(&UnitProxy, &PointerHovered)>,
     units: Query<(Entity, &UnitEntity)>,
     hovered: Query<Entity, With<Hovered>>,
 ) {
-    let target = cursor
-        .and_then(|cursor| battle.unit_at(cursor.hex))
+    let proxied = proxies
+        .iter()
+        .find(|(_, pointer)| pointer.get())
+        .map(|(proxy, _)| proxy.unit);
+    let target = proxied
+        .or_else(|| cursor.and_then(|cursor| battle.unit_at(cursor.hex)))
         .and_then(|unit| unit_entity(&units, unit));
     mark_only(&mut commands, &hovered, target, || Hovered);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Hovered, Selected, UnitSelectionPlugin};
+    use super::{Hovered, PointerHovered, Selected, UnitProxy, UnitSelectionPlugin};
     use crate::battle::PlaceUnitCommand;
     use crate::battle::test_support::{battle_app, enemy_positions, first_squad_unit};
     use crate::battle::unit_sprites::UnitEntity;
     use crate::map::{CursorOnTile, OnTileClicked};
     use bevy::picking::events::PointerClick;
     use bevy::prelude::*;
+    use bevy::ui_widgets::Activate;
     use simulation::{Battle, Hex};
 
     /// A started battle with an entity for each placed unit, as the sprites would have.
@@ -262,5 +295,52 @@ mod tests {
         app.update();
 
         assert!(marked::<Hovered>(&mut app).is_empty());
+    }
+
+    #[test]
+    fn hovering_a_proxy_hovers_its_unit_instead_of_the_unit_under_the_cursor() {
+        let mut app = app();
+        let enemy = enemy_positions(&app)[0];
+        let squad_unit = place_squad_unit(&mut app);
+        let unit = app
+            .world()
+            .resource::<Battle>()
+            .unit_at(squad_unit)
+            .unwrap();
+        app.insert_resource(CursorOnTile { hex: enemy });
+        app.world_mut()
+            .spawn((UnitProxy { unit }, PointerHovered(true)));
+
+        app.update();
+
+        let hovered = entity_at(&mut app, squad_unit);
+        assert_eq!(vec![hovered], marked::<Hovered>(&mut app));
+    }
+
+    #[test]
+    fn a_proxy_the_pointer_is_not_on_hovers_nothing() {
+        let mut app = app();
+        let hex = enemy_positions(&app)[0];
+        let unit = app.world().resource::<Battle>().unit_at(hex).unwrap();
+        app.world_mut()
+            .spawn((UnitProxy { unit }, PointerHovered(false)));
+
+        app.update();
+
+        assert!(marked::<Hovered>(&mut app).is_empty());
+    }
+
+    #[test]
+    fn activating_a_proxy_selects_its_unit() {
+        let mut app = app();
+        let hex = enemy_positions(&app)[0];
+        let unit = app.world().resource::<Battle>().unit_at(hex).unwrap();
+        let proxy = app.world_mut().spawn(UnitProxy { unit }).id();
+
+        app.world_mut().trigger(Activate { entity: proxy });
+        app.update();
+
+        let selected = entity_at(&mut app, hex);
+        assert_eq!(vec![selected], marked::<Selected>(&mut app));
     }
 }

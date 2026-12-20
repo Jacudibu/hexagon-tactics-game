@@ -1,19 +1,23 @@
 mod placement_ui;
 #[cfg(test)]
 mod test_support;
+mod turn_order_bar;
+mod turn_ui;
 mod unit_selection;
 mod unit_sprites;
 mod unit_stat_popups;
 
 use crate::AppState;
 use crate::battle::placement_ui::PlacementUiPlugin;
+use crate::battle::turn_order_bar::TurnOrderBarPlugin;
+use crate::battle::turn_ui::TurnUiPlugin;
 use crate::battle::unit_selection::UnitSelectionPlugin;
 use crate::battle::unit_sprites::UnitSpritesPlugin;
 use crate::battle::unit_stat_popups::UnitStatPopupsPlugin;
 use crate::data::MonsterManifest;
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
-use simulation::{Battle, BattleUnitId, GameMap, Hex, Run};
+use simulation::{Battle, BattlePhase, BattleUnitId, GameMap, Hex, Run, TeamOwner};
 use std::path::PathBuf;
 
 /// A battle, from loading its map to placing the squad.
@@ -22,6 +26,10 @@ use std::path::PathBuf;
 /// 2. Once the map is ready, the [Battle] starts with the enemies placed, or the game returns to the main menu
 /// 3. [PlaceUnitCommand] places a squad unit, answered by [UnitPlaced]
 /// 4. [RemoveUnitCommand] takes a placed squad unit off the map again, answered by [UnitRemoved]
+/// 5. Once every squad unit is placed, [StartTurnsCommand] ends the placement and starts the turns,
+///    answered by [TurnsStarted]
+/// 6. [EndTurnCommand] ends the active unit's turn and starts the next one, answered by [TurnEnded].
+///    Units of a team owned by the AI end their turns right away, for now.
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
@@ -43,6 +51,8 @@ impl Plugin for BattlePlugin {
         app.add_plugins(UnitSelectionPlugin);
         app.add_plugins(UnitStatPopupsPlugin);
         app.add_plugins(PlacementUiPlugin);
+        app.add_plugins(TurnOrderBarPlugin);
+        app.add_plugins(TurnUiPlugin);
     }
 }
 
@@ -55,6 +65,10 @@ impl Plugin for BattleCommandsPlugin {
         app.add_message::<UnitPlaced>();
         app.add_message::<RemoveUnitCommand>();
         app.add_message::<UnitRemoved>();
+        app.add_message::<StartTurnsCommand>();
+        app.add_message::<TurnsStarted>();
+        app.add_message::<EndTurnCommand>();
+        app.add_message::<TurnEnded>();
 
         app.add_systems(
             Update,
@@ -65,11 +79,21 @@ impl Plugin for BattleCommandsPlugin {
                 (
                     place_unit_command_listener.run_if(on_message::<PlaceUnitCommand>),
                     remove_unit_command_listener.run_if(on_message::<RemoveUnitCommand>),
+                    start_turns_command_listener.run_if(on_message::<StartTurnsCommand>),
+                    end_turn_command_listener.run_if(on_message::<EndTurnCommand>),
                 )
+                    .chain()
                     .run_if(resource_exists::<Battle>)
                     .run_if(in_state(AppState::Battle)),
             )
                 .in_set(BattleSystems::Commands),
+        );
+        app.add_systems(
+            Update,
+            end_ai_turns
+                .run_if(in_battle_phase(BattlePhase::Turns))
+                .run_if(in_state(AppState::Battle))
+                .in_set(BattleSystems::Input),
         );
         app.add_systems(
             OnEnter(MapState::Ready),
@@ -90,6 +114,11 @@ enum BattleSystems {
     UnitEntities,
     /// Units are hovered and selected.
     Selection,
+}
+
+/// Whether a [Battle] is going on and in `phase`.
+fn in_battle_phase(phase: BattlePhase) -> impl FnMut(Option<Res<Battle>>) -> bool + Clone {
+    move |battle| battle.is_some_and(|battle| battle.phase() == phase)
 }
 
 /// The map every battle is fought on, for now.
@@ -126,6 +155,37 @@ pub struct RemoveUnitCommand {
 pub struct UnitRemoved {
     pub unit: BattleUnitId,
     pub hex: Hex,
+}
+
+/// Send this [Message] to end the placement and start the turns, once every squad unit is placed.
+#[derive(Message, Clone, Copy)]
+pub struct StartTurnsCommand;
+
+/// Sent after a [StartTurnsCommand] started the turns, with the unit whose turn came first.
+#[derive(Message, Clone, Copy)]
+pub struct TurnsStarted {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub first: Option<BattleUnitId>,
+}
+
+/// Send this [Message] to end the turn of `unit`, which must be the active unit.
+#[derive(Message, Clone, Copy)]
+pub struct EndTurnCommand {
+    pub unit: BattleUnitId,
+}
+
+/// Sent after an [EndTurnCommand] ended the turn of `unit`, with the unit whose turn starts next.
+#[derive(Message, Clone, Copy)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "part of the result, nothing needs it yet")
+)]
+pub struct TurnEnded {
+    pub unit: BattleUnitId,
+    pub next: Option<BattleUnitId>,
 }
 
 fn start_battle_command_listener(
@@ -213,6 +273,55 @@ fn remove_unit_command_listener(
     }
 }
 
+fn start_turns_command_listener(
+    mut messages: MessageReader<StartTurnsCommand>,
+    mut battle: ResMut<Battle>,
+    mut started: MessageWriter<TurnsStarted>,
+) {
+    // Several commands in one frame still start the turns once.
+    messages.clear();
+
+    match battle.start_turns() {
+        Ok(first) => {
+            started.write(TurnsStarted {
+                first: first.map(|turn| turn.unit),
+            });
+        }
+        Err(error) => warn!("Could not start the turns: {error}"),
+    }
+}
+
+fn end_turn_command_listener(
+    mut messages: MessageReader<EndTurnCommand>,
+    mut battle: ResMut<Battle>,
+    mut ended: MessageWriter<TurnEnded>,
+) {
+    for command in messages.read() {
+        match battle.end_turn(command.unit) {
+            Ok(next) => {
+                ended.write(TurnEnded {
+                    unit: command.unit,
+                    next: next.map(|turn| turn.unit),
+                });
+            }
+            Err(error) => warn!("Could not end the turn of unit {:?}: {error}", command.unit),
+        }
+    }
+}
+
+/// For now, the AI only ends the turns of its units, through the same command as the player.
+fn end_ai_turns(battle: Res<Battle>, mut end_turn: MessageWriter<EndTurnCommand>) {
+    let Some(turn) = battle.active_turn() else {
+        return;
+    };
+    let owned_by_ai = battle
+        .unit(turn.unit)
+        .is_some_and(|unit| unit.team.owner() == TeamOwner::Ai);
+    if owned_by_ai {
+        end_turn.write(EndTurnCommand { unit: turn.unit });
+    }
+}
+
 fn clean_up(mut commands: Commands) {
     commands.remove_resource::<Battle>();
 }
@@ -220,14 +329,17 @@ fn clean_up(mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::{
-        PlaceUnitCommand, RemoveUnitCommand, StartBattleCommand, TEST_MAP, UnitPlaced, UnitRemoved,
+        EndTurnCommand, PlaceUnitCommand, RemoveUnitCommand, StartBattleCommand, StartTurnsCommand,
+        TEST_MAP, TurnEnded, TurnsStarted, UnitPlaced, UnitRemoved,
     };
     use crate::AppState;
-    use crate::battle::test_support::{app, battle_app, first_squad_unit, load_map, map};
+    use crate::battle::test_support::{
+        active_unit_owner, app, battle_app, first_squad_unit, load_map, map, place_squad, turns_app,
+    };
     use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
-    use simulation::{Battle, Hex, STARTING_SQUAD_SIZE, TeamId};
+    use simulation::{Battle, BattlePhase, Hex, STARTING_SQUAD_SIZE, TeamId, TeamOwner};
     use std::path::PathBuf;
 
     #[test]
@@ -365,5 +477,100 @@ mod tests {
             assert!(tiles.player().len() >= STARTING_SQUAD_SIZE);
             assert!(tiles.enemy().len() >= simulation::MAX_ENEMIES as usize);
         }
+    }
+
+    #[test]
+    fn start_turns_command_with_every_unit_placed_starts_the_turns_and_reports_it() {
+        let mut app = battle_app();
+        place_squad(&mut app);
+
+        app.world_mut().write_message(StartTurnsCommand);
+        app.update();
+
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(BattlePhase::Turns, battle.phase());
+        let started = app.world().resource::<Messages<TurnsStarted>>();
+        let first = started.iter_current_update_messages().next().unwrap().first;
+        assert!(first.is_some());
+    }
+
+    #[test]
+    fn start_turns_command_before_every_unit_is_placed_changes_nothing() {
+        let mut app = battle_app();
+        let unit = first_squad_unit(&app);
+        app.world_mut().write_message(PlaceUnitCommand {
+            unit,
+            hex: Hex::new(0, 2),
+        });
+        app.update();
+
+        app.world_mut().write_message(StartTurnsCommand);
+        app.update();
+
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(BattlePhase::Placement, battle.phase());
+        assert!(app.world().resource::<Messages<TurnsStarted>>().is_empty());
+    }
+
+    #[test]
+    fn end_turn_command_ends_the_active_units_turn_and_reports_it() {
+        let mut app = turns_app();
+        assert_eq!(Some(TeamOwner::Player), active_unit_owner(&app));
+        let battle = app.world().resource::<Battle>();
+        let unit = battle.active_turn().unwrap().unit;
+        let next = battle.upcoming_turns(2)[1];
+
+        app.world_mut().write_message(EndTurnCommand { unit });
+        app.update();
+
+        let ended = app.world().resource::<Messages<TurnEnded>>();
+        let ended = ended.iter_current_update_messages().next().unwrap();
+        assert_eq!(unit, ended.unit);
+        assert_eq!(Some(next), ended.next);
+    }
+
+    #[test]
+    fn end_turn_command_for_a_unit_that_is_not_active_changes_nothing() {
+        let mut app = turns_app();
+        let battle = app.world().resource::<Battle>();
+        let active = battle.active_turn().unwrap().unit;
+        let other = battle
+            .placed_units()
+            .map(|(unit, _)| unit)
+            .find(|unit| *unit != active)
+            .unwrap();
+
+        app.world_mut()
+            .write_message(EndTurnCommand { unit: other });
+        app.update();
+
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(active, battle.active_turn().unwrap().unit);
+        assert!(app.world().resource::<Messages<TurnEnded>>().is_empty());
+    }
+
+    #[test]
+    fn units_of_an_ai_owned_team_end_their_turns_automatically() {
+        let mut app = turns_app();
+        let mut ended_ai_turns = 0;
+
+        for _ in 0..40 {
+            let battle = app.world().resource::<Battle>();
+            let turn = battle.active_turn().unwrap();
+            if battle.unit(turn.unit).unwrap().team.owner() == TeamOwner::Player {
+                app.world_mut()
+                    .write_message(EndTurnCommand { unit: turn.unit });
+            }
+            app.update();
+
+            let battle = app.world().resource::<Battle>();
+            let ended = app.world().resource::<Messages<TurnEnded>>();
+            ended_ai_turns += ended
+                .iter_current_update_messages()
+                .filter(|ended| battle.unit(ended.unit).unwrap().team == TeamId::Enemy)
+                .count();
+        }
+
+        assert!(ended_ai_turns > 0);
     }
 }

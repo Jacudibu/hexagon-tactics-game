@@ -25,5 +25,6 @@ trait HighlightedTiles {
     }
 }
 
+pub use active_unit_highlights::ActiveUnitHighlights;
 pub use map_highlight_plugin::MapHighlightPlugin;
 pub use spawn_highlights::{EnemySpawnHighlights, PlayerSpawnHighlights};
