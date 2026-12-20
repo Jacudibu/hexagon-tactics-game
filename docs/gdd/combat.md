@@ -10,9 +10,24 @@
 - [x] Units can be hovered and selected, squad units and monsters alike: hovering a unit's sprite or its tile hovers the unit, clicking it selects it, clicking an empty tile or nothing deselects
 - [x] A hovered unit's stats are shown in a popup next to the cursor; a selected unit's stats stay in a panel in the lower left corner
 - [x] The popup and the panel show a unit's name, its class and race (or that it is a monster), current and max health, its other stats, its weapon with its base attack (a monster's own base attack instead) and its skills with AP cost and range
-- [ ] Turn order by a timeline based on unit speed: faster units act more often
+- [x] Turn order by a timeline based on unit speed: faster units act more often
+  - Charge time: every unit has a counter. Each tick, every unit adds its speed to its counter. A unit whose counter is at 100 or above can act; the one with the highest counter acts first. Nobody ticks while a unit can act
+  - All values are integers
+  - When the turns start, every unit's counter is 100 + its speed
+  - Ties are broken by higher speed first, then units of the player's team before units of the enemy team, then placement order (see core-loop.md). There is no randomness
+  - All units are in the turn order
+  - The upcoming turns can be computed ahead without changing the battle, assuming every unit ends its turn with the AP it has
+  - [x] Every unit starts its turn with 4 AP. Unspent AP do not carry over
+  - [x] Ending a turn subtracts 100 from the unit's counter, then adds 10 for every unspent AP (placeholder numbers)
+  - [x] The turns start once the player has placed every squad unit and pressed "Start battle"
+  - [x] The "End turn" button ends the active unit's turn; the active unit's current AP are shown next to it
+  - [x] The active unit's tile is highlighted on the map; the camera does not move to it
+  - [x] For now, units of a team owned by the AI end their turn right away
 - [ ] Actions carry a time penalty that affects when the unit acts next
-- [ ] Visible turn order bar
+- [x] Visible turn order bar
+  - At the top center of the screen, showing the next 8 turns, starting with the active unit. Fast units can appear more than once
+  - Each entry shows the unit's sprite and name, framed in its team's color as on the team rings; the active unit's entry is highlighted
+  - Hovering an entry hovers its unit, clicking an entry selects it
 - Buffs are not shown in the turn order bar for now
 - [ ] Move, act, then move again is allowed
 - No RNG in battles: no hit chances, misses or random crits
@@ -36,11 +51,11 @@
 
 ## To try: action points (Divinity-inspired)
 Limited to moving and attacking at first, so it stays easy to change.
-- AP per turn: TBD
+- AP per turn: 4 (placeholder)
 - Cost of moving: TBD
 - Cost of a basic attack: TBD
 - Cost of a strong attack: TBD
-- How spent AP turns into delay on the timeline: TBD
+- How spent AP turns into delay on the timeline: ending a turn costs 100 charge time, and every unspent AP gives 10 back (placeholders), so spending AP delays the unit's next turn
 
 Keep the cost rules in one place so they are easy to swap.
 

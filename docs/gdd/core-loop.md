@@ -17,6 +17,7 @@ Everything here is an idea unless listed under Decided.
   - A battle uses one random set of the map's spawn positions; enemy spawn positions are not shown
   - The player picks a unit from the list of unplaced units, then clicks a free player spawn position to place it; a placed unit can be selected, and the "Remove" button below its panel takes it back into the list (no keybind for now)
   - The order units were placed in is kept: enemies count as placed before the player's units, and a unit taken back and placed again goes to the back
+  - The "Start battle" button shows once a squad unit is placed, and can be pressed once every squad unit is placed; pressing it ends the placement and starts the turns (see combat.md)
 - [x] The player can usually see the whole map, and the enemies and where they stand
 - [x] For now, every battle is fought on the test map against 1 to 3 slimes (random), placed on random enemy spawn positions
 - [x] A battle cannot start if the map has no set of spawn positions, or if the picked set has fewer player spawn positions than the squad has units or fewer enemy spawn positions than there are enemies; the error is logged and the game returns to the main menu
