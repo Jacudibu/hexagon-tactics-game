@@ -19,7 +19,7 @@ mod weapon;
 use leafwing_manifest::asset_state::SimpleAssetState;
 
 pub use fluid::{FluidDataManifest, FluidVisuals};
-pub use manifests::AllDataManifests;
+pub use manifests::{AllDataManifests, UnitDataManifests};
 pub use monster::MonsterManifest;
 pub use skill::SkillManifest;
 pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceVisuals};

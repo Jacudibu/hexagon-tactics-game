@@ -1,4 +1,6 @@
-use super::{FluidDataManifest, TileSurfaceDataManifest};
+use super::{
+    FluidDataManifest, TileSurfaceDataManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
+};
 use crate::tile_material::{TileMaterial, TileOutline};
 use bevy::asset::{AssetServer, Assets, Handle};
 use bevy::color::{Color, LinearRgba, Srgba};
@@ -7,12 +9,32 @@ use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamp
 use bevy::pbr::StandardMaterial;
 use bevy::prelude::{AlphaMode, Res, World};
 use serde::{Deserialize, Serialize};
+use simulation::UnitDefinitions;
 use std::path::PathBuf;
 
 #[derive(SystemParam)]
 pub struct AllDataManifests<'w> {
     pub fluids: Res<'w, FluidDataManifest>,
     pub tiles: Res<'w, TileSurfaceDataManifest>,
+}
+
+/// The manifests random humanoid units are generated from.
+#[derive(SystemParam)]
+pub struct UnitDataManifests<'w> {
+    pub classes: Res<'w, UnitClassManifest>,
+    pub races: Res<'w, UnitRaceManifest>,
+    pub weapons: Res<'w, WeaponManifest>,
+}
+
+impl UnitDataManifests<'_> {
+    #[must_use]
+    pub fn unit_definitions(&self) -> UnitDefinitions<'_> {
+        UnitDefinitions {
+            classes: &self.classes.definitions,
+            races: &self.races.definitions,
+            weapons: &self.weapons.definitions,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
