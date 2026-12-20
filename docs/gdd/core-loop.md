@@ -41,8 +41,19 @@ Everything here is an idea unless listed under Decided.
 - Random events, which could grant skills (see units.md)
 - A first version would be basically linear
 
+## Encounters
+- A threat budget per battle decides how strong the enemies are; it grows with progress, later with the expedition node's threat level
+- Enemies scale with progress, not with the squad's level, so leveling up stays rewarding
+- Handmade encounter templates decide which enemies appear together, so enemy groups can have synergies too
+- Tags on encounter templates, so they fit the map and the context
+- Tags or roles on the enemies within an encounter (e.g. front, back), matched by tagged spawn positions
+- Guard rails so randomness never feels unfair: early budgets only allow beginner encounters, limits on the level spread within a battle
+
 ## Rewards
 - Extra units, currency, items, meta-currencies
+- Rewards follow from the threat defeated, so harder battles pay more
+- Expedition nodes can show threat and reward before the player picks one, as a risk and reward choice
+- Drop tables per enemy type, rolled after the battle with the run's RNG
 
 ## Growth
 - Probably both levels and rewards
