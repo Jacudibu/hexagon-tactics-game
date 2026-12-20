@@ -1,7 +1,7 @@
 use bevy::prelude::{Asset, Resource, TypePath, World};
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
-use simulation::{Definitions, Id, UnitRace};
+use simulation::{BaseStats, Definitions, Id, UnitRace};
 
 #[derive(Debug, Resource)]
 pub struct UnitRaceManifest {
@@ -12,6 +12,8 @@ pub struct UnitRaceManifest {
 pub struct RawUnitRace {
     name: String,
     description: String,
+    base_stats: BaseStats,
+    names: Vec<String>,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -39,6 +41,8 @@ impl Manifest for UnitRaceManifest {
                 let definition = UnitRace {
                     name: raw.name,
                     description: raw.description,
+                    base_stats: raw.base_stats,
+                    names: raw.names,
                 };
                 (id, definition)
             })

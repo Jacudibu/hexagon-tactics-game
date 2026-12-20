@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Calculated stats for Units, the sum of all the [crate::BaseStats] that affect them.
 /// Serves as a cache for the calculation result, as it probably won't change *that* often.
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct UnitStats {
     /// The maximum health of this unit.
     /// The current amount is tracked on the unit itself and may never be above the maximum.

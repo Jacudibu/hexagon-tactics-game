@@ -12,6 +12,14 @@
 - Levels and unlockables come at the very end of the roadmap
 - Until levels exist, units keep their starting skills
 
+## Data (decided)
+- [x] Classes, races and monsters are defined in data files (`assets/data/classes.ron`, `races.ron` and `monsters.ron`), each with a name, a description and base stats
+- [x] A unit is either a humanoid, made of a class and a race, or a monster. Monsters have neither a class nor a race
+- [x] A humanoid's stats are the sum of its class and race stats. A monster unit takes its monster's stats and name
+- [x] Each race has a list of names for its units
+- [x] A new unit starts at full health
+- Stat values are placeholders: every race stat is 5, every class stat is 0, and the slime has every stat at 1
+
 ## Skills
 Decided:
 - [ ] Each class has a variety of skills, which its units learn at random
@@ -42,7 +50,7 @@ Idea:
 - Characters can have items equipped, and their sprites show them (see visual-style.md)
 
 ## Open (all TBD)
-- Base stats and values
+- Base stats and values (the current ones are placeholders)
 - Whether classes are fixed or a base for customization
 - Passive effects per class
 - How levels are gained

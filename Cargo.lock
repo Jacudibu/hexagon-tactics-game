@@ -2207,6 +2207,7 @@ dependencies = [
  "hexx",
  "leafwing_manifest",
  "persistence",
+ "ron",
  "serde",
  "simulation",
 ]

@@ -13,3 +13,6 @@ serde.workspace = true
 # internal dependencies
 persistence.workspace = true
 simulation = { workspace = true, features = ["bevy"] }
+
+[dev-dependencies]
+ron.workspace = true

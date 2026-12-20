@@ -1,0 +1,10 @@
+/* @[RawMonsterManifest] */
+(
+    items: [
+        (
+            name: "Slime",
+            description: "A wobbly blob.",
+            base_stats: (health: 1, mana: 1, movement: 1, jump: 1, strength: 1, speed: 1),
+        ),
+    ]
+)

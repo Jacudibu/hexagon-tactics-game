@@ -4,10 +4,14 @@
         (
             name: "hooman",
             description: "some generic description",
+            base_stats: (health: 5, mana: 5, movement: 5, jump: 5, strength: 5, speed: 5),
+            names: ["Alex", "Bob", "Carla", "Dana", "Emil"],
         ),
         (
             name: "birb",
-            description: "some fancy birb-thing"
+            description: "some fancy birb-thing",
+            base_stats: (health: 5, mana: 5, movement: 5, jump: 5, strength: 5, speed: 5),
+            names: ["Tweety", "Pip", "Kiwi", "Feathers", "Chirp"],
         ),
     ]
 )
