@@ -1,5 +1,6 @@
 use crate::{Definitions, Id, Monster, Skill, UnitClass, UnitRace, UnitStats, Weapon};
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct Unit {
     pub name: String,
     pub kind: UnitKind,
