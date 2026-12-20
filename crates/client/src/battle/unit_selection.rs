@@ -1,0 +1,266 @@
+use crate::AppState;
+use crate::battle::BattleSystems;
+use crate::battle::unit_sprites::UnitEntity;
+use crate::map::{CursorOnTile, OnTileClicked};
+use bevy::picking::events::PointerClick;
+use bevy::picking::pointer::PointerButton;
+use bevy::prelude::*;
+use bevy::window::Window;
+use simulation::{Battle, BattleUnitId};
+
+/// Which unit is hovered and which one is selected, as [Hovered] and [Selected] on [UnitEntity]s.
+///
+/// - The unit on the tile under the cursor is hovered. The map counts a unit's sprite as its tile,
+///   so hovering the sprite hovers the unit and its tile.
+/// - Clicking a unit, or its tile, selects it. Clicking an empty tile or nothing at all deselects.
+///   Clicks on UI never reach the tiles or the window, so they change nothing.
+/// - Clicks are handled after the battle's commands, so a click that places a unit selects it.
+///
+/// Nothing here knows about placing units, so other features, such as choosing targets, can build on it.
+pub(super) struct UnitSelectionPlugin;
+impl Plugin for UnitSelectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                (
+                    tile_click_listener.run_if(on_message::<OnTileClicked>),
+                    window_click_listener.run_if(on_message::<PointerClick>),
+                )
+                    .chain(),
+                update_hovered,
+            )
+                .run_if(resource_exists::<Battle>)
+                .run_if(in_state(AppState::Battle))
+                .in_set(BattleSystems::Selection),
+        );
+    }
+}
+
+/// The unit the cursor is on. At most one unit is hovered at a time.
+#[derive(Component, Debug)]
+pub struct Hovered;
+
+/// The unit the player clicked last. At most one unit is selected at a time.
+#[derive(Component, Debug)]
+pub struct Selected;
+
+/// The entity showing `unit`, if it is placed.
+fn unit_entity(units: &Query<(Entity, &UnitEntity)>, unit: BattleUnitId) -> Option<Entity> {
+    units
+        .iter()
+        .find(|(_, unit_entity)| unit_entity.unit == unit)
+        .map(|(entity, _)| entity)
+}
+
+/// Puts the marker `T` on `target` only, taking it off every other entity.
+fn mark_only<T: Component>(
+    commands: &mut Commands,
+    marked: &Query<Entity, With<T>>,
+    target: Option<Entity>,
+    marker: impl FnOnce() -> T,
+) {
+    for entity in marked {
+        if Some(entity) != target {
+            commands.entity(entity).remove::<T>();
+        }
+    }
+    if let Some(target) = target
+        && !marked.contains(target)
+    {
+        commands.entity(target).insert(marker());
+    }
+}
+
+/// Selects the unit on the clicked tile, or deselects if there is none.
+fn tile_click_listener(
+    mut commands: Commands,
+    mut clicks: MessageReader<OnTileClicked>,
+    battle: Res<Battle>,
+    units: Query<(Entity, &UnitEntity)>,
+    selected: Query<Entity, With<Selected>>,
+) {
+    // Only the last click of a frame counts.
+    let Some(click) = clicks.read().last() else {
+        return;
+    };
+
+    let target = battle
+        .unit_at(click.tile)
+        .and_then(|unit| unit_entity(&units, unit));
+    mark_only(&mut commands, &selected, target, || Selected);
+}
+
+/// Deselects when clicking nothing: clicks that hit nothing else go to the window.
+fn window_click_listener(
+    mut commands: Commands,
+    mut clicks: MessageReader<PointerClick>,
+    windows: Query<(), With<Window>>,
+    selected: Query<Entity, With<Selected>>,
+) {
+    let clicked_nothing = clicks
+        .read()
+        .any(|click| click.button == PointerButton::Primary && windows.contains(click.entity));
+    if clicked_nothing {
+        mark_only(&mut commands, &selected, None, || Selected);
+    }
+}
+
+/// Hovers the unit on the tile under the cursor, if any.
+fn update_hovered(
+    mut commands: Commands,
+    cursor: Option<Res<CursorOnTile>>,
+    battle: Res<Battle>,
+    units: Query<(Entity, &UnitEntity)>,
+    hovered: Query<Entity, With<Hovered>>,
+) {
+    let target = cursor
+        .and_then(|cursor| battle.unit_at(cursor.hex))
+        .and_then(|unit| unit_entity(&units, unit));
+    mark_only(&mut commands, &hovered, target, || Hovered);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Hovered, Selected, UnitSelectionPlugin};
+    use crate::battle::PlaceUnitCommand;
+    use crate::battle::test_support::{battle_app, enemy_positions, first_squad_unit};
+    use crate::battle::unit_sprites::UnitEntity;
+    use crate::map::{CursorOnTile, OnTileClicked};
+    use bevy::picking::events::PointerClick;
+    use bevy::prelude::*;
+    use simulation::{Battle, Hex};
+
+    /// A started battle with an entity for each placed unit, as the sprites would have.
+    fn app() -> App {
+        let mut app = battle_app();
+        app.add_message::<OnTileClicked>();
+        app.add_message::<PointerClick>();
+        app.add_plugins(UnitSelectionPlugin);
+
+        let placed: Vec<_> = app.world().resource::<Battle>().placed_units().collect();
+        for (unit, _) in placed {
+            app.world_mut().spawn(UnitEntity { unit });
+        }
+        app
+    }
+
+    fn entity_at(app: &mut App, hex: Hex) -> Entity {
+        let unit = app.world().resource::<Battle>().unit_at(hex).unwrap();
+        app.world_mut()
+            .query::<(Entity, &UnitEntity)>()
+            .iter(app.world())
+            .find(|(_, entity)| entity.unit == unit)
+            .unwrap()
+            .0
+    }
+
+    /// Places a squad unit and gives it an entity, returning where it stands.
+    fn place_squad_unit(app: &mut App) -> Hex {
+        let unit = first_squad_unit(app);
+        let hex = Hex::new(0, 2);
+        app.world_mut()
+            .write_message(PlaceUnitCommand { unit, hex });
+        app.update();
+        assert_eq!(Some(hex), app.world().resource::<Battle>().position(unit));
+        app.world_mut().spawn(UnitEntity { unit });
+        hex
+    }
+
+    fn marked<T: Component>(app: &mut App) -> Vec<Entity> {
+        app.world_mut()
+            .query_filtered::<Entity, With<T>>()
+            .iter(app.world())
+            .collect()
+    }
+
+    fn click(app: &mut App, tile: Hex) {
+        app.world_mut().write_message(OnTileClicked { tile });
+        app.update();
+    }
+
+    /// A tile of the test map nobody stands on.
+    fn empty_tile(app: &App) -> Hex {
+        let battle = app.world().resource::<Battle>();
+        let hex = Hex::new(3, -3);
+        assert!(battle.unit_at(hex).is_none());
+        hex
+    }
+
+    #[test]
+    fn clicking_a_unit_selects_it() {
+        let mut app = app();
+        let hex = enemy_positions(&app)[0];
+
+        click(&mut app, hex);
+
+        let selected = entity_at(&mut app, hex);
+        assert_eq!(vec![selected], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn selecting_a_unit_removes_selected_from_the_previously_selected_one() {
+        let mut app = app();
+        let enemy = enemy_positions(&app)[0];
+        let squad_unit = place_squad_unit(&mut app);
+
+        click(&mut app, enemy);
+        click(&mut app, squad_unit);
+
+        let selected = entity_at(&mut app, squad_unit);
+        assert_eq!(vec![selected], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn clicking_an_empty_tile_deselects() {
+        let mut app = app();
+        let enemy = enemy_positions(&app)[0];
+        click(&mut app, enemy);
+
+        let empty = empty_tile(&app);
+        click(&mut app, empty);
+
+        assert!(marked::<Selected>(&mut app).is_empty());
+    }
+
+    #[test]
+    fn hovering_a_tile_hovers_the_unit_on_it() {
+        let mut app = app();
+        let hex = enemy_positions(&app)[0];
+
+        app.insert_resource(CursorOnTile { hex });
+        app.update();
+
+        let hovered = entity_at(&mut app, hex);
+        assert_eq!(vec![hovered], marked::<Hovered>(&mut app));
+    }
+
+    #[test]
+    fn hovering_an_empty_tile_hovers_nothing() {
+        let mut app = app();
+        app.insert_resource(CursorOnTile {
+            hex: enemy_positions(&app)[0],
+        });
+        app.update();
+
+        let hex = empty_tile(&app);
+        app.insert_resource(CursorOnTile { hex });
+        app.update();
+
+        assert!(marked::<Hovered>(&mut app).is_empty());
+    }
+
+    #[test]
+    fn leaving_the_map_hovers_nothing() {
+        let mut app = app();
+        app.insert_resource(CursorOnTile {
+            hex: enemy_positions(&app)[0],
+        });
+        app.update();
+
+        app.world_mut().remove_resource::<CursorOnTile>();
+        app.update();
+
+        assert!(marked::<Hovered>(&mut app).is_empty());
+    }
+}

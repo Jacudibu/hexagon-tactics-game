@@ -20,19 +20,44 @@ impl Plugin for MapTilePickingPlugin {
                 handle_tile_enter.run_if(on_message::<PointerEnter>),
                 handle_tile_click.run_if(on_message::<PointerClick>),
             )
-                .chain(),
+                .chain()
+                .in_set(TilePickingSystems),
         );
     }
 }
+
+/// Updates [CursorOnTile] and sends [OnTileClicked]. Systems reacting to them in the same frame run after it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TilePickingSystems;
 
 #[derive(Resource, Debug)]
 pub struct CursorOnTile {
     pub hex: Hex,
 }
 
+/// Makes an entity stand in for the tile at `hex` when picking: hovering or clicking it
+/// counts as hovering or clicking that tile, e.g. for the sprite of a unit standing on it.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct TilePickingProxy {
+    pub hex: Hex,
+}
+
 #[derive(Message)]
 pub struct OnTileClicked {
     pub tile: Hex,
+}
+
+/// The tile a picked entity is, or stands in for.
+fn picked_tile(
+    entity: Entity,
+    tiles: &Query<&HexagonMeshComponent>,
+    proxies: &Query<&TilePickingProxy>,
+) -> Option<Hex> {
+    tiles
+        .get(entity)
+        .map(|tile| tile.hex)
+        .or_else(|_| proxies.get(entity).map(|proxy| proxy.hex))
+        .ok()
 }
 
 /// A system that draws hit indicators for every pointer.
@@ -55,13 +80,12 @@ fn handle_tile_enter(
     mut commands: Commands,
     mut events: MessageReader<PointerEnter>,
     tiles: Query<&HexagonMeshComponent>,
+    proxies: Query<&TilePickingProxy>,
 ) {
     for pointer in events.read() {
-        let Ok(tile) = tiles.get(pointer.entity) else {
-            continue;
-        };
-
-        commands.insert_resource(CursorOnTile { hex: tile.hex });
+        if let Some(hex) = picked_tile(pointer.entity, &tiles, &proxies) {
+            commands.insert_resource(CursorOnTile { hex });
+        }
     }
 }
 
@@ -69,9 +93,10 @@ fn handle_tile_leave(
     mut commands: Commands,
     mut events: MessageReader<PointerLeave>,
     tiles: Query<&HexagonMeshComponent>,
+    proxies: Query<&TilePickingProxy>,
 ) {
     for pointer in events.read() {
-        if tiles.contains(pointer.entity) {
+        if picked_tile(pointer.entity, &tiles, &proxies).is_some() {
             commands.remove_resource::<CursorOnTile>();
         }
     }
@@ -80,6 +105,7 @@ fn handle_tile_leave(
 fn handle_tile_click(
     mut events: MessageReader<PointerClick>,
     tiles: Query<&HexagonMeshComponent>,
+    proxies: Query<&TilePickingProxy>,
     mut on_tile_clicked: MessageWriter<OnTileClicked>,
 ) {
     for pointer in events.read() {
@@ -88,11 +114,9 @@ fn handle_tile_click(
             continue;
         }
 
-        let Ok(tile) = tiles.get(pointer.entity) else {
-            continue;
-        };
-
-        on_tile_clicked.write(OnTileClicked { tile: tile.hex });
+        if let Some(tile) = picked_tile(pointer.entity, &tiles, &proxies) {
+            on_tile_clicked.write(OnTileClicked { tile });
+        }
     }
 }
 
