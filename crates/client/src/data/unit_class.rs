@@ -13,6 +13,10 @@ pub struct RawUnitClass {
     name: String,
     description: String,
     base_stats: BaseStats,
+    /// Name of the weapon in `weapons.ron`.
+    starting_weapon: String,
+    /// Names of skills in `skills.ron`.
+    starting_skills: Vec<String>,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -41,6 +45,12 @@ impl Manifest for UnitClassManifest {
                     name: raw.name,
                     description: raw.description,
                     base_stats: raw.base_stats,
+                    starting_weapon: Id::from_name(&raw.starting_weapon),
+                    starting_skills: raw
+                        .starting_skills
+                        .iter()
+                        .map(|name| Id::from_name(name))
+                        .collect(),
                 };
                 (id, definition)
             })

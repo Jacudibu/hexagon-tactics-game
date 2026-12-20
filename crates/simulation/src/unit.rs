@@ -1,4 +1,4 @@
-use crate::{Id, Monster, UnitClass, UnitRace, UnitStats};
+use crate::{Definitions, Id, Monster, Skill, UnitClass, UnitRace, UnitStats, Weapon};
 
 pub struct Unit {
     pub name: String,
@@ -7,20 +7,30 @@ pub struct Unit {
     pub experience: u8,
     pub current_health: u32,
     pub stats: UnitStats,
+    /// The base attack of the unit's weapon, or of the monster itself.
+    pub base_attack: u32,
+    pub skills: Vec<Id<Skill>>,
 }
 
-/// What a unit is made of: a class and race combination, or a monster.
+/// What a unit is made of: a class and race combination wielding a weapon, or a monster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitKind {
     Humanoid {
         class: Id<UnitClass>,
         race: Id<UnitRace>,
+        /// For now, a humanoid's weapon is its class's starting weapon and cannot be changed.
+        weapon: Id<Weapon>,
     },
     Monster(Id<Monster>),
 }
 
 impl Unit {
-    /// Creates a humanoid unit. Its stats are the sum of the class and race stats.
+    /// Creates a humanoid unit wielding its class's starting weapon.
+    ///
+    /// Its stats are the sum of the class, race and weapon stats.
+    /// Its skills are the weapon's basic attack, followed by the class's starting skills.
+    ///
+    /// Returns `None` if the class's starting weapon is not among `weapons`.
     #[must_use]
     pub fn new_humanoid(
         name: String,
@@ -28,26 +38,50 @@ impl Unit {
         class: &UnitClass,
         race_id: Id<UnitRace>,
         race: &UnitRace,
-    ) -> Self {
+        weapons: &Definitions<Weapon>,
+    ) -> Option<Self> {
+        let weapon_id = class.starting_weapon;
+        let weapon = weapons.get(weapon_id)?;
+
         let kind = UnitKind::Humanoid {
             class: class_id,
             race: race_id,
+            weapon: weapon_id,
         };
 
-        Self::new(name, kind, (class.base_stats + race.base_stats).into())
+        let stats = class.base_stats + race.base_stats + weapon.base_stats;
+
+        let mut skills = vec![weapon.basic_attack];
+        skills.extend(class.starting_skills.iter().copied());
+
+        Some(Self::new(
+            name,
+            kind,
+            stats.into(),
+            weapon.base_attack,
+            skills,
+        ))
     }
 
-    /// Creates a monster unit, named after its monster and with the monster's stats.
+    /// Creates a monster unit, named after its monster and with the monster's stats and skills.
     #[must_use]
     pub fn new_monster(monster_id: Id<Monster>, monster: &Monster) -> Self {
         Self::new(
             monster.name.clone(),
             UnitKind::Monster(monster_id),
             monster.base_stats.into(),
+            monster.base_attack,
+            monster.skills.clone(),
         )
     }
 
-    fn new(name: String, kind: UnitKind, stats: UnitStats) -> Self {
+    fn new(
+        name: String,
+        kind: UnitKind,
+        stats: UnitStats,
+        base_attack: u32,
+        skills: Vec<Id<Skill>>,
+    ) -> Self {
         Self {
             name,
             kind,
@@ -55,6 +89,8 @@ impl Unit {
             experience: 0,
             current_health: stats.max_health,
             stats,
+            base_attack,
+            skills,
         }
     }
 }
@@ -62,7 +98,9 @@ impl Unit {
 #[cfg(test)]
 mod tests {
     use super::{Unit, UnitKind};
-    use crate::{BaseStats, Id, Monster, UnitClass, UnitRace, UnitStats};
+    use crate::{
+        BaseStats, Definitions, Id, Monster, Skill, UnitClass, UnitRace, UnitStats, Weapon,
+    };
     use pretty_assertions::assert_eq;
 
     fn stats(
@@ -83,11 +121,17 @@ mod tests {
         }
     }
 
+    fn zero_stats() -> BaseStats {
+        stats(0, 0, 0, 0, 0, 0)
+    }
+
     fn archer() -> UnitClass {
         UnitClass {
             name: "Archer".to_string(),
             description: String::new(),
             base_stats: stats(1, 2, 3, 4, 5, 6),
+            starting_weapon: Id::from_name("Bow"),
+            starting_skills: vec![Id::from_name("Aim")],
         }
     }
 
@@ -100,11 +144,26 @@ mod tests {
         }
     }
 
+    fn weapons() -> Definitions<Weapon> {
+        Definitions::from_iter([(
+            Id::from_name("Bow"),
+            Weapon {
+                name: "Bow".to_string(),
+                description: String::new(),
+                base_stats: stats(100, 0, 0, 0, 7, 0),
+                base_attack: 5,
+                basic_attack: Id::<Skill>::from_name("Ranged Attack"),
+            },
+        )])
+    }
+
     fn slime() -> Monster {
         Monster {
             name: "Slime".to_string(),
             description: String::new(),
             base_stats: stats(7, 8, 2, 1, 3, 9),
+            base_attack: 1,
+            skills: vec![Id::from_name("Melee Attack")],
         }
     }
 
@@ -115,18 +174,20 @@ mod tests {
             &archer(),
             Id::from_name("hooman"),
             &hooman(),
+            &weapons(),
         )
+        .unwrap()
     }
 
     #[test]
-    fn humanoid_stats_are_sum_of_class_and_race_stats() {
+    fn humanoid_stats_are_sum_of_class_race_and_weapon_stats() {
         let unit = humanoid();
 
-        assert_eq!(UnitStats::from(stats(11, 22, 33, 44, 55, 66)), unit.stats);
+        assert_eq!(UnitStats::from(stats(111, 22, 33, 44, 62, 66)), unit.stats);
     }
 
     #[test]
-    fn humanoid_keeps_name_class_and_race() {
+    fn humanoid_keeps_name_class_race_and_weapon() {
         let unit = humanoid();
 
         assert_eq!("Bob", unit.name);
@@ -134,9 +195,43 @@ mod tests {
             UnitKind::Humanoid {
                 class: Id::from_name("Archer"),
                 race: Id::from_name("hooman"),
+                weapon: Id::from_name("Bow"),
             },
             unit.kind
         );
+    }
+
+    #[test]
+    fn humanoid_takes_base_attack_from_weapon() {
+        assert_eq!(5, humanoid().base_attack);
+    }
+
+    #[test]
+    fn humanoid_skills_are_weapon_basic_attack_then_class_skills() {
+        assert_eq!(
+            vec![Id::from_name("Ranged Attack"), Id::from_name("Aim")],
+            humanoid().skills
+        );
+    }
+
+    #[test]
+    fn humanoid_without_known_starting_weapon_is_not_created() {
+        let class = UnitClass {
+            starting_weapon: Id::from_name("Unknown"),
+            base_stats: zero_stats(),
+            ..archer()
+        };
+
+        let unit = Unit::new_humanoid(
+            "Bob".to_string(),
+            Id::from_name("Archer"),
+            &class,
+            Id::from_name("hooman"),
+            &hooman(),
+            &weapons(),
+        );
+
+        assert!(unit.is_none());
     }
 
     #[test]
@@ -144,6 +239,14 @@ mod tests {
         let unit = Unit::new_monster(Id::from_name("Slime"), &slime());
 
         assert_eq!(UnitStats::from(slime().base_stats), unit.stats);
+    }
+
+    #[test]
+    fn monster_takes_skills_and_base_attack_from_monster() {
+        let unit = Unit::new_monster(Id::from_name("Slime"), &slime());
+
+        assert_eq!(1, unit.base_attack);
+        assert_eq!(vec![Id::from_name("Melee Attack")], unit.skills);
     }
 
     #[test]

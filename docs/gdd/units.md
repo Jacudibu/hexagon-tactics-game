@@ -8,7 +8,7 @@
 - Must have: classes, skills, races
 - Stretch goal: simple traits that change stats
 - Further stretch goal: racial skills
-- Items are skipped at first
+- Items are skipped at first, except weapons, which come in early as the minimum needed for basic attacks
 - Levels and unlockables come at the very end of the roadmap
 - Until levels exist, units keep their starting skills
 
@@ -19,6 +19,32 @@
 - [x] Each race has a list of names for its units
 - [x] A new unit starts at full health
 - Stat values are placeholders: every race stat is 5, every class stat is 0, and the slime has every stat at 1
+
+## Skills and weapons as data (decided)
+- [x] Skills and weapons are defined in data files (`assets/data/skills.ron` and `weapons.ron`)
+- [x] Each skill has a name, a description, an AP cost and a minimum and maximum range
+- [x] Each weapon has a name, a description, base stats, a base attack and the basic attack skill it grants
+- [x] A humanoid unit has exactly one weapon: its class's starting weapon, which cannot be changed for now
+- [x] A humanoid's stats are the sum of its class, race and weapon stats; its skills are its weapon's basic attack plus its class's starting skills
+- [x] A monster has no weapon; it defines its skills and base attack directly
+
+| Class | Starting weapon | Extra starting skills |
+|---|---|---|
+| Archer | Bow | none |
+| Mage | Staff | Fireball |
+| Knight | Sword | none |
+| Rogue | Sword | none |
+
+| Weapon | Basic attack |
+|---|---|
+| Sword | Melee Attack |
+| Staff | Melee Attack |
+| Bow | Ranged Attack |
+
+Placeholder values:
+- Skills: Melee Attack costs 2 AP with range 1 to 1, Ranged Attack 2 AP with range 2 to 4, Fireball 2 AP with range 1 to 3 (single target)
+- Weapons: every weapon has a base attack of 5 and every stat at 0
+- The slime has Melee Attack and a base attack of 1
 
 ## Skills
 Decided:

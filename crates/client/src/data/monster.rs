@@ -13,6 +13,9 @@ pub struct RawMonster {
     name: String,
     description: String,
     base_stats: BaseStats,
+    base_attack: u32,
+    /// Names of skills in `skills.ron`.
+    skills: Vec<String>,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -41,6 +44,8 @@ impl Manifest for MonsterManifest {
                     name: raw.name,
                     description: raw.description,
                     base_stats: raw.base_stats,
+                    base_attack: raw.base_attack,
+                    skills: raw.skills.iter().map(|name| Id::from_name(name)).collect(),
                 };
                 (id, definition)
             })

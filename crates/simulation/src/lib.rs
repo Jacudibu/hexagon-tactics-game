@@ -13,7 +13,9 @@ mod unit;
 mod unit_stats;
 
 pub use base_stats::BaseStats;
-pub use definitions::{Definitions, FluidData, Monster, TileSurfaceData, UnitClass, UnitRace};
+pub use definitions::{
+    Definitions, FluidData, Monster, Skill, TileSurfaceData, UnitClass, UnitRace, Weapon,
+};
 pub use game_map::{Fluid, GameMap, TileData};
 pub use hexx::Hex;
 pub use hexx::storage::HexagonalMap;
