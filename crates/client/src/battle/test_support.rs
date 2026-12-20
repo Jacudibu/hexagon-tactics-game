@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
     BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id,
-    Monster, Run, STARTING_SQUAD_SIZE, SpawnSide, SpawnTiles, TileData, UnitClass, UnitDefinitions,
+    Monster, Run, STARTING_SQUAD_SIZE, SpawnTiles, TeamId, TileData, UnitClass, UnitDefinitions,
     UnitRace, Weapon,
 };
 
@@ -143,7 +143,7 @@ pub(super) fn enemy_positions(app: &App) -> Vec<Hex> {
     let battle = app.world().resource::<Battle>();
     battle
         .placed_units()
-        .filter(|(unit, _)| battle.unit(*unit).unwrap().side == SpawnSide::Enemy)
+        .filter(|(unit, _)| battle.unit(*unit).unwrap().team == TeamId::Enemy)
         .map(|(_, hex)| hex)
         .collect()
 }

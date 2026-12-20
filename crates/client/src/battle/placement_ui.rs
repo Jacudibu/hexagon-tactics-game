@@ -14,7 +14,7 @@ use bevy::feathers::tokens;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
-use simulation::{Battle, BattleUnitId, SpawnSide};
+use simulation::{Battle, BattleUnitId, SpawnSide, TeamId};
 
 /// Placing the squad: the list of units still to place, the free player spawn positions and the way to battle.
 ///
@@ -101,7 +101,7 @@ fn tile_click_listener(
 fn is_squad_unit(battle: &Battle, unit: BattleUnitId) -> bool {
     battle
         .unit(unit)
-        .is_some_and(|unit| unit.side == SpawnSide::Player)
+        .is_some_and(|unit| unit.team == TeamId::Player)
 }
 
 /// The selected unit, if it is a placed squad unit and can be taken off the map.

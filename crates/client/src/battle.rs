@@ -227,7 +227,7 @@ mod tests {
     use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
-    use simulation::{Battle, Hex, STARTING_SQUAD_SIZE, SpawnSide};
+    use simulation::{Battle, Hex, STARTING_SQUAD_SIZE, TeamId};
     use std::path::PathBuf;
 
     #[test]
@@ -272,7 +272,7 @@ mod tests {
         assert!(
             battle
                 .placed_units()
-                .all(|(id, _)| battle.unit(id).unwrap().side == SpawnSide::Enemy)
+                .all(|(id, _)| battle.unit(id).unwrap().team == TeamId::Enemy)
         );
     }
 
