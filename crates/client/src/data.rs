@@ -14,6 +14,7 @@ mod skill;
 mod tile_surface;
 mod unit_class;
 mod unit_race;
+mod unit_visuals;
 mod weapon;
 
 use leafwing_manifest::asset_state::SimpleAssetState;
@@ -25,6 +26,7 @@ pub use skill::SkillManifest;
 pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceVisuals};
 pub use unit_class::UnitClassManifest;
 pub use unit_race::UnitRaceManifest;
+pub use unit_visuals::UnitVisuals;
 pub use weapon::WeaponManifest;
 
 pub struct DataPlugin;
@@ -69,6 +71,18 @@ mod tests {
     use leafwing_manifest::manifest::Manifest;
     use simulation::{Id, Unit, UnitKind};
 
+    /// A world with what converting the manifests needs to load sprites.
+    fn asset_world() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            ImagePlugin::default(),
+        ));
+        app.init_asset::<StandardMaterial>();
+        app
+    }
+
     /// Reads a file from `assets/data` and converts it the same way the game does.
     fn load<M: Manifest>(file_name: &str) -> M {
         let path = format!(
@@ -78,7 +92,7 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
         let raw: M::RawManifest =
             ron::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
-        M::from_raw_manifest(raw, &mut World::new())
+        M::from_raw_manifest(raw, asset_world().world_mut())
             .unwrap_or_else(|error| panic!("{path}: {error:?}"))
     }
 
@@ -155,6 +169,33 @@ mod tests {
             for skill in &monster.skills {
                 assert!(skill_exists(*skill), "{}", monster.name);
             }
+        }
+    }
+
+    /// Panics unless the sprite of `visuals` is a file in the assets folder.
+    fn assert_sprite_exists(visuals: Option<&super::UnitVisuals>, name: &str) {
+        let visuals = visuals.unwrap_or_else(|| panic!("{name} has no visuals"));
+        let path = visuals
+            .sprite
+            .path()
+            .expect("sprites are loaded from a path");
+        let file = format!(
+            "{}/../../assets/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            path.path().display()
+        );
+        assert!(std::path::Path::new(&file).is_file(), "{name}: {file}");
+    }
+
+    #[test]
+    fn every_class_and_monster_has_an_existing_sprite() {
+        let data = load_unit_data();
+
+        for (id, class) in data.classes.definitions.iter() {
+            assert_sprite_exists(data.classes.visuals.get(&id), &class.name);
+        }
+        for (id, monster) in data.monsters.definitions.iter() {
+            assert_sprite_exists(data.monsters.visuals.get(&id), &monster.name);
         }
     }
 
