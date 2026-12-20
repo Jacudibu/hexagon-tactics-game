@@ -19,8 +19,9 @@ mod unit_stats;
 
 pub use base_stats::BaseStats;
 pub use battle::{
-    Battle, BattleStartError, BattleUnit, BattleUnitId, ENEMY_MONSTER, MAX_ENEMIES, MIN_ENEMIES,
-    PlacementError,
+    ACTION_POINTS_PER_TURN, Battle, BattlePhase, BattleStartError, BattleUnit, BattleUnitId,
+    CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, ENEMY_MONSTER, EndTurnError, MAX_ENEMIES,
+    MIN_ENEMIES, PlacementError, StartTurnsError, TURN_THRESHOLD, Turn,
 };
 pub use definitions::{
     Definitions, FluidData, Monster, Skill, TileSurfaceData, UnitClass, UnitRace, Weapon,
