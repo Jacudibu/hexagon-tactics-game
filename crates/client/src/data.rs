@@ -10,24 +10,30 @@ use leafwing_manifest::plugin::{ManifestPlugin, RegisterManifest};
 mod fluid;
 mod manifests;
 mod monster;
+mod skill;
 mod tile_surface;
 mod unit_class;
 mod unit_race;
+mod weapon;
 
 use leafwing_manifest::asset_state::SimpleAssetState;
 
 pub use fluid::{FluidDataManifest, FluidVisuals};
 pub use manifests::AllDataManifests;
 pub use monster::MonsterManifest;
+pub use skill::SkillManifest;
 pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceVisuals};
 pub use unit_class::UnitClassManifest;
 pub use unit_race::UnitRaceManifest;
+pub use weapon::WeaponManifest;
 
 pub struct DataPlugin;
 impl Plugin for DataPlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<SimpleAssetState>();
         app.add_plugins(ManifestPlugin::<SimpleAssetState>::default());
+        app.register_manifest::<SkillManifest>("data/skills.ron");
+        app.register_manifest::<WeaponManifest>("data/weapons.ron");
         app.register_manifest::<UnitClassManifest>("data/classes.ron");
         app.register_manifest::<UnitRaceManifest>("data/races.ron");
         app.register_manifest::<MonsterManifest>("data/monsters.ron");
@@ -57,29 +63,126 @@ mod tests {
         app.update();
     }
 
-    fn read_data_file(file_name: &str) -> String {
+    use super::{
+        MonsterManifest, SkillManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
+    };
+    use leafwing_manifest::manifest::Manifest;
+    use simulation::{Id, Unit, UnitKind};
+
+    /// Reads a file from `assets/data` and converts it the same way the game does.
+    fn load<M: Manifest>(file_name: &str) -> M {
         let path = format!(
             "{}/../../assets/data/{file_name}",
             env!("CARGO_MANIFEST_DIR")
         );
-        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let raw: M::RawManifest =
+            ron::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+        M::from_raw_manifest(raw, &mut World::new())
+            .unwrap_or_else(|error| panic!("{path}: {error:?}"))
+    }
+
+    struct UnitData {
+        skills: SkillManifest,
+        weapons: WeaponManifest,
+        classes: UnitClassManifest,
+        races: UnitRaceManifest,
+        monsters: MonsterManifest,
+    }
+
+    fn load_unit_data() -> UnitData {
+        UnitData {
+            skills: load("skills.ron"),
+            weapons: load("weapons.ron"),
+            classes: load("classes.ron"),
+            races: load("races.ron"),
+            monsters: load("monsters.ron"),
+        }
+    }
+
+    fn humanoid(data: &UnitData, class: &str) -> Unit {
+        let class_id = Id::from_name(class);
+        let race_id = Id::from_name("hooman");
+        Unit::new_humanoid(
+            "Test".to_string(),
+            class_id,
+            data.classes.definitions.get(class_id).unwrap(),
+            race_id,
+            data.races.definitions.get(race_id).unwrap(),
+            &data.weapons.definitions,
+        )
+        .unwrap()
+    }
+
+    fn skills(names: &[&str]) -> Vec<Id<simulation::Skill>> {
+        names.iter().map(|name| Id::from_name(name)).collect()
+    }
+
+    fn weapon_of(unit: &Unit) -> Id<simulation::Weapon> {
+        match unit.kind {
+            UnitKind::Humanoid { weapon, .. } => weapon,
+            UnitKind::Monster(_) => panic!("not a humanoid"),
+        }
     }
 
     #[test]
-    fn classes_file_parses() {
-        ron::from_str::<super::unit_class::RawUnitClassManifest>(&read_data_file("classes.ron"))
-            .unwrap();
+    fn unit_data_files_load() {
+        load_unit_data();
     }
 
     #[test]
-    fn races_file_parses() {
-        ron::from_str::<super::unit_race::RawUnitRaceManifest>(&read_data_file("races.ron"))
-            .unwrap();
+    fn unit_data_references_exist() {
+        let data = load_unit_data();
+        let skill_exists = |id| data.skills.definitions.get(id).is_some();
+
+        for (_, weapon) in data.weapons.definitions.iter() {
+            assert!(skill_exists(weapon.basic_attack), "{}", weapon.name);
+        }
+        for (_, class) in data.classes.definitions.iter() {
+            assert!(
+                data.weapons
+                    .definitions
+                    .get(class.starting_weapon)
+                    .is_some(),
+                "{}",
+                class.name
+            );
+            for skill in &class.starting_skills {
+                assert!(skill_exists(*skill), "{}", class.name);
+            }
+        }
+        for (_, monster) in data.monsters.definitions.iter() {
+            for skill in &monster.skills {
+                assert!(skill_exists(*skill), "{}", monster.name);
+            }
+        }
     }
 
     #[test]
-    fn monsters_file_parses() {
-        ron::from_str::<super::monster::RawMonsterManifest>(&read_data_file("monsters.ron"))
-            .unwrap();
+    fn mage_has_staff_melee_attack_and_fireball() {
+        let data = load_unit_data();
+        let mage = humanoid(&data, "Mage");
+
+        assert_eq!(Id::from_name("Staff"), weapon_of(&mage));
+        assert_eq!(skills(&["Melee Attack", "Fireball"]), mage.skills);
+    }
+
+    #[test]
+    fn archer_has_bow_and_ranged_attack() {
+        let data = load_unit_data();
+        let archer = humanoid(&data, "Archer");
+
+        assert_eq!(Id::from_name("Bow"), weapon_of(&archer));
+        assert_eq!(skills(&["Ranged Attack"]), archer.skills);
+    }
+
+    #[test]
+    fn slime_has_melee_attack_and_base_attack_of_one() {
+        let data = load_unit_data();
+        let slime_id = Id::from_name("Slime");
+        let slime = Unit::new_monster(slime_id, data.monsters.definitions.get(slime_id).unwrap());
+
+        assert_eq!(skills(&["Melee Attack"]), slime.skills);
+        assert_eq!(1, slime.base_attack);
     }
 }

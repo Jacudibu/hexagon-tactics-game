@@ -1,0 +1,26 @@
+/* @[RawWeaponManifest] */
+(
+    items: [
+        (
+            name: "Sword",
+            description: "A trusty blade.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            base_attack: 5,
+            basic_attack: "Melee Attack",
+        ),
+        (
+            name: "Staff",
+            description: "A sturdy stick, good for channeling magic and for bonking.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            base_attack: 5,
+            basic_attack: "Melee Attack",
+        ),
+        (
+            name: "Bow",
+            description: "Pointy things, delivered from afar.",
+            base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            base_attack: 5,
+            basic_attack: "Ranged Attack",
+        ),
+    ]
+)

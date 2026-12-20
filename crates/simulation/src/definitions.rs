@@ -71,12 +71,41 @@ pub struct UnitClass {
     pub name: String,
     pub description: String,
     pub base_stats: BaseStats,
+    /// The weapon every unit of this class starts with.
+    pub starting_weapon: Id<Weapon>,
+    /// Skills units of this class start with, in addition to their weapon's basic attack.
+    pub starting_skills: Vec<Id<Skill>>,
 }
 
-/// A monster, such as a slime. Monsters have neither a class nor a race.
+/// A monster, such as a slime. Monsters have neither a class nor a race, and no weapon.
 #[derive(Debug, PartialEq)]
 pub struct Monster {
     pub name: String,
     pub description: String,
     pub base_stats: BaseStats,
+    pub base_attack: u32,
+    pub skills: Vec<Id<Skill>>,
+}
+
+/// Something a unit can do in battle, such as an attack.
+#[derive(Debug, PartialEq)]
+pub struct Skill {
+    pub name: String,
+    pub description: String,
+    pub ap_cost: u8,
+    /// The closest distance in tiles at which the skill can target something.
+    pub min_range: u8,
+    /// The farthest distance in tiles at which the skill can target something.
+    pub max_range: u8,
+}
+
+/// A weapon wielded by a humanoid unit.
+#[derive(Debug, PartialEq)]
+pub struct Weapon {
+    pub name: String,
+    pub description: String,
+    pub base_stats: BaseStats,
+    pub base_attack: u32,
+    /// The basic attack skill wielding this weapon grants.
+    pub basic_attack: Id<Skill>,
 }

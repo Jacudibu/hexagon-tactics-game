@@ -5,21 +5,29 @@
             name: "Archer",
             description: "Hits from afar, best when given time to aim.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            starting_weapon: "Bow",
+            starting_skills: [],
         ),
         (
             name: "Mage",
             description: "Wields magic.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            starting_weapon: "Staff",
+            starting_skills: ["Fireball"],
         ),
         (
             name: "Knight",
             description: "Armored and sturdy.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            starting_weapon: "Sword",
+            starting_skills: [],
         ),
         (
             name: "Rogue",
             description: "Quick and sneaky.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            starting_weapon: "Sword",
+            starting_skills: [],
         ),
     ]
 )

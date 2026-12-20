@@ -1,0 +1,26 @@
+/* @[RawSkillManifest] */
+(
+    items: [
+        (
+            name: "Melee Attack",
+            description: "Strikes an adjacent target.",
+            ap_cost: 2,
+            min_range: 1,
+            max_range: 1,
+        ),
+        (
+            name: "Ranged Attack",
+            description: "Shoots a target from a distance.",
+            ap_cost: 2,
+            min_range: 2,
+            max_range: 4,
+        ),
+        (
+            name: "Fireball",
+            description: "Hurls a ball of fire at a single target.",
+            ap_cost: 2,
+            min_range: 1,
+            max_range: 3,
+        ),
+    ]
+)
