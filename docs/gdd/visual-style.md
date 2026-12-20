@@ -21,6 +21,7 @@ Status: draft.
 - [ ] Indicators (movement range, attack range, selection, hover) highlight the whole tile
 - [x] A selected unit's sprite gets an orange outline, a hovered unit's a paler orange one; a hovered unit's tile is highlighted too
 - [x] The sprite outline is drawn by a shader on the sprites (`ExtendedMaterial` on `StandardMaterial`), one texel thick, unlit, around the sprite's opaque texels; sprite images get a transparent margin of one texel when they are loaded, so the outline fits
+- [x] A unit's team is shown by a flat, unlit ring on its tile under its sprite, in the team's color (see combat.md); the ring lies on top of tile highlights and is slightly wider than a 16 pixel sprite
 - [x] Camera is freely movable and rotatable
 - [ ] Camera may be zoomed
 - Free camera tilt is left out for now
