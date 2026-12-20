@@ -12,6 +12,12 @@ impl Plugin for LoadPlugin {
     }
 }
 
+/// The color of player spawn positions, also marking the units of the player's team.
+pub const PLAYER_SPAWN_COLOR: Color = Color::srgb(0.45, 0.65, 1.0);
+
+/// The color of enemy spawn positions, also marking the units of the enemy team.
+pub const ENEMY_SPAWN_COLOR: Color = Color::srgb(0.55, 0.0, 0.0);
+
 #[derive(Debug, Resource)]
 pub struct HighlightMaterials {
     pub cursor: Handle<StandardMaterial>,
@@ -183,14 +189,14 @@ pub fn load_materials(
             ..default()
         }),
         player_spawn: materials.add(StandardMaterial {
-            base_color: Color::Srgba(Srgba::new(0.45, 0.65, 1.0, 1.0)),
+            base_color: PLAYER_SPAWN_COLOR,
             base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
             unlit: true,
             alpha_mode: AlphaMode::Blend,
             ..default()
         }),
         enemy_spawn: materials.add(StandardMaterial {
-            base_color: Color::Srgba(Srgba::new(0.55, 0.0, 0.0, 1.0)),
+            base_color: ENEMY_SPAWN_COLOR,
             base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
             unlit: true,
             alpha_mode: AlphaMode::Blend,

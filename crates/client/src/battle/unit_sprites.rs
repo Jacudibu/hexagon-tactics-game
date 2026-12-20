@@ -3,24 +3,27 @@ use crate::battle::BattleSystems;
 use crate::battle::unit_selection::{Hovered, Selected};
 use crate::camera::MainCamera;
 use crate::data::{MonsterManifest, UnitClassManifest, UnitVisuals};
+use crate::load::{ENEMY_SPAWN_COLOR, PLAYER_SPAWN_COLOR};
 use crate::map::{HEX_LAYOUT, TilePickingProxy, calculate_tile_height};
 use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
 use bevy::asset::AssetId;
 use bevy::ecs::system::SystemParam;
 use bevy::image::TextureAccessError;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension};
-use simulation::{Battle, BattleUnitId, GameMap, Hex, Unit, UnitKind};
+use simulation::{Battle, BattleUnitId, GameMap, Hex, TeamId, Unit, UnitKind};
 use std::collections::HashSet;
 
-/// Shows every placed unit of the [Battle] as a billboard sprite standing on its tile.
+/// Shows every placed unit of the [Battle] as a billboard sprite standing on its tile, above a ring in
+/// the color of its team.
 ///
 /// Unit entities are spawned, moved and despawned to match the [Battle] whenever it changes.
 /// A sprite stands in for its unit's tile when picking, and is outlined while its unit is hovered or selected.
 pub(super) struct UnitSpritesPlugin;
 impl Plugin for UnitSpritesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, create_sprite_mesh);
+        app.add_systems(Startup, (create_sprite_mesh, create_team_rings));
         app.init_resource::<PaddedSpriteImages>();
         app.add_systems(
             Update,
@@ -44,7 +47,16 @@ const PIXELS_PER_METER: f32 = 16.0;
 /// Transparent texels added around every sprite image, so the outline fits around the sprite.
 const SPRITE_MARGIN: u32 = 1;
 
-/// A placed unit of the [Battle], standing on its tile.
+/// The radius of the inner edge of a [TeamRing], in meters.
+const TEAM_RING_INNER_RADIUS: f32 = 0.42;
+
+/// The radius of the outer edge of a [TeamRing], in meters. Slightly wider than a sprite of 16 pixels.
+const TEAM_RING_OUTER_RADIUS: f32 = 0.55;
+
+/// How far a [TeamRing] floats above its tile, so it lies on top of the tile highlights.
+const TEAM_RING_HEIGHT: f32 = 0.015;
+
+/// A placed unit of the [Battle], standing on its tile. Its [TeamId] is a component next to it.
 #[derive(Component, Debug)]
 pub struct UnitEntity {
     pub unit: BattleUnitId,
@@ -53,6 +65,10 @@ pub struct UnitEntity {
 /// The sprite of a [UnitEntity], a child of it. Picking it counts as picking the unit's tile.
 #[derive(Component, Debug)]
 pub struct UnitSprite;
+
+/// The ring under a [UnitSprite], in the color of its unit's team. A child of the [UnitEntity].
+#[derive(Component, Debug)]
+pub struct TeamRing;
 
 /// A sprite whose image is not loaded yet, so its size is not known. It stays hidden until then.
 #[derive(Component)]
@@ -66,6 +82,24 @@ struct OutlineMaterials(SpriteMaterials);
 #[derive(Resource)]
 struct SpriteMesh(Handle<Mesh>);
 
+/// The mesh and the materials of a [TeamRing].
+#[derive(Resource)]
+struct TeamRingAssets {
+    mesh: Handle<Mesh>,
+    player: Handle<StandardMaterial>,
+    enemy: Handle<StandardMaterial>,
+}
+
+impl TeamRingAssets {
+    /// The blue of player spawn positions for the player's team, the red of enemy spawn positions for the enemy team.
+    fn material(&self, team: TeamId) -> &Handle<StandardMaterial> {
+        match team {
+            TeamId::Player => &self.player,
+            TeamId::Enemy => &self.enemy,
+        }
+    }
+}
+
 /// The sprite images that already got their transparent margin.
 #[derive(Resource, Default)]
 struct PaddedSpriteImages(HashSet<AssetId<Image>>);
@@ -73,6 +107,29 @@ struct PaddedSpriteImages(HashSet<AssetId<Image>>);
 fn create_sprite_mesh(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let mesh = Mesh::from(Rectangle::new(1.0, 1.0)).translated_by(Vec3::new(0.0, 0.5, 0.0));
     commands.insert_resource(SpriteMesh(meshes.add(mesh)));
+}
+
+/// A flat ring lying on the ground, and its unlit materials for each team.
+fn create_team_rings(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mesh = Mesh::from(Annulus::new(TEAM_RING_INNER_RADIUS, TEAM_RING_OUTER_RADIUS))
+        .rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+    let mut material = |color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            unlit: true,
+            ..default()
+        })
+    };
+
+    commands.insert_resource(TeamRingAssets {
+        mesh: meshes.add(mesh),
+        player: material(PLAYER_SPAWN_COLOR),
+        enemy: material(ENEMY_SPAWN_COLOR),
+    });
 }
 
 fn sync_unit_entities(
@@ -114,21 +171,32 @@ fn sync_unit_entities(
         commands.spawn((
             Name::new(unit.unit.name.clone()),
             UnitEntity { unit: id },
+            unit.team,
             Transform::from_translation(world_position(&map, hex)),
             Visibility::default(),
             DespawnOnExit(AppState::Battle),
-            children![(
-                Name::new("Sprite"),
-                UnitSprite,
-                TilePickingProxy { hex },
-                PendingSpriteSize(visuals.sprite.clone()),
-                Mesh3d(assets.mesh.0.clone()),
-                MeshMaterial3d(visuals.materials.get(Outline::None).clone()),
-                OutlineMaterials(visuals.materials.clone()),
-                Transform::default(),
-                Visibility::Hidden,
-                Pickable::default(),
-            )],
+            children![
+                (
+                    Name::new("Team Ring"),
+                    TeamRing,
+                    Mesh3d(assets.team_rings.mesh.clone()),
+                    MeshMaterial3d(assets.team_rings.material(unit.team).clone()),
+                    Transform::from_xyz(0.0, TEAM_RING_HEIGHT, 0.0),
+                    NotShadowCaster,
+                ),
+                (
+                    Name::new("Sprite"),
+                    UnitSprite,
+                    TilePickingProxy { hex },
+                    PendingSpriteSize(visuals.sprite.clone()),
+                    Mesh3d(assets.mesh.0.clone()),
+                    MeshMaterial3d(visuals.materials.get(Outline::None).clone()),
+                    OutlineMaterials(visuals.materials.clone()),
+                    Transform::default(),
+                    Visibility::Hidden,
+                    Pickable::default(),
+                )
+            ],
         ));
     }
 }
@@ -139,6 +207,7 @@ struct SpriteAssets<'w> {
     classes: Res<'w, UnitClassManifest>,
     monsters: Res<'w, MonsterManifest>,
     mesh: Res<'w, SpriteMesh>,
+    team_rings: Res<'w, TeamRingAssets>,
 }
 
 impl SpriteAssets<'_> {
@@ -302,10 +371,109 @@ fn update_outlines(
 
 #[cfg(test)]
 mod tests {
-    use super::with_transparent_margin;
+    use super::{
+        SpriteMesh, TeamRing, TeamRingAssets, UnitEntity, sync_unit_entities,
+        with_transparent_margin,
+    };
+    use crate::battle::PlaceUnitCommand;
+    use crate::battle::test_support::{battle_app, first_squad_unit};
+    use crate::data::{MonsterManifest, UnitClassManifest, UnitVisuals};
+    use crate::sprite_material::SpriteMaterials;
     use bevy::asset::RenderAssetUsages;
     use bevy::prelude::*;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    use simulation::{Battle, ENEMY_MONSTER, Hex, Id, TeamId};
+    use std::collections::HashMap;
+
+    fn visuals() -> UnitVisuals {
+        UnitVisuals {
+            sprite: Handle::default(),
+            materials: SpriteMaterials {
+                none: Handle::default(),
+                hovered: Handle::default(),
+                selected: Handle::default(),
+            },
+        }
+    }
+
+    /// A started battle with one placed squad unit, whose unit entities are synced to the [Battle].
+    fn app() -> App {
+        let mut app = battle_app();
+        let mut materials = Assets::<StandardMaterial>::default();
+        app.insert_resource(TeamRingAssets {
+            mesh: Handle::default(),
+            player: materials.add(StandardMaterial::default()),
+            enemy: materials.add(StandardMaterial::default()),
+        });
+        app.insert_resource(SpriteMesh(Handle::default()));
+        app.insert_resource(UnitClassManifest {
+            definitions: Default::default(),
+            visuals: HashMap::from([(Id::from_name("Knight"), visuals())]),
+        });
+        app.world_mut()
+            .resource_mut::<MonsterManifest>()
+            .visuals
+            .insert(ENEMY_MONSTER, visuals());
+        app.add_systems(Update, sync_unit_entities);
+
+        let unit = first_squad_unit(&app);
+        app.world_mut().write_message(PlaceUnitCommand {
+            unit,
+            hex: Hex::new(0, 2),
+        });
+        app.update();
+        app
+    }
+
+    #[test]
+    fn unit_entities_carry_their_units_team() {
+        let mut app = app();
+
+        let teams: Vec<(TeamId, TeamId)> = app
+            .world_mut()
+            .query::<(&UnitEntity, &TeamId)>()
+            .iter(app.world())
+            .map(|(entity, team)| {
+                let battle = app.world().resource::<Battle>();
+                (battle.unit(entity.unit).unwrap().team, *team)
+            })
+            .collect();
+
+        let placed = app.world().resource::<Battle>().placed_units().count();
+        assert_eq!(placed, teams.len());
+        assert!(teams.contains(&(TeamId::Player, TeamId::Player)));
+        assert!(teams.contains(&(TeamId::Enemy, TeamId::Enemy)));
+        for (expected, actual) in teams {
+            assert_eq!(expected, actual);
+        }
+    }
+
+    #[test]
+    fn team_rings_have_their_teams_color() {
+        let mut app = app();
+        let rings = app.world().resource::<TeamRingAssets>();
+        let (player, enemy) = (rings.player.clone(), rings.enemy.clone());
+
+        let mut units = app
+            .world_mut()
+            .query_filtered::<(&TeamId, &Children), With<UnitEntity>>();
+        let mut ring_materials = app
+            .world_mut()
+            .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<TeamRing>>();
+        let world = app.world();
+        for (team, children) in units.iter(world) {
+            let materials: Vec<_> = children
+                .iter()
+                .filter_map(|child| ring_materials.get(world, child).ok())
+                .map(|material| material.0.clone())
+                .collect();
+            let expected = match team {
+                TeamId::Player => player.clone(),
+                TeamId::Enemy => enemy.clone(),
+            };
+            assert_eq!(vec![expected], materials, "{team:?}");
+        }
+    }
 
     #[test]
     fn margin_surrounds_the_image_with_transparent_texels() {
