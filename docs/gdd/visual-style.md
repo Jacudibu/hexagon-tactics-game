@@ -12,7 +12,12 @@ Status: draft.
 - [ ] Equipped item sprites are layered on top of the character sprite, e.g. an archer holds its bow sprite
 - [ ] Placeholder units are ASCII art: glyphs rendered into a texture and shown on the billboard
 - [ ] Terrain and fluids are flat colors for now
-- [ ] Tile outline is always visible
+- [x] Tile outline is always visible, in battle and in the map editor
+- [x] The tile outline is drawn by a shader on the tile meshes (`ExtendedMaterial` on `StandardMaterial`), along the six edges of each top face and the vertical edges of each column
+- [x] Outline color: black at 40 % opacity; width: 0.03 m on each face
+- [x] On tiles with fluid, the fluid surface gets the outline instead of the tile surface underneath
+- [x] Fluids are see-through columns from the tile top up to the fluid surface, with sides only where a neighbor's surface is lower
+- [x] Highlights are drawn on top of the outline; the outline may still show faintly through see-through highlights
 - [ ] Indicators (movement range, attack range, selection, hover) highlight the whole tile
 - [x] Camera is freely movable and rotatable
 - [ ] Camera may be zoomed
@@ -32,4 +37,4 @@ Status: draft.
 
 ## Notes
 - Tile outline and tile highlight need to stay distinguishable from each other
-- The outline is wanted via a shader or similar
+- The outline width is in meters on the tile, not in screen pixels; a fixed screen width may come later if this does not look good

@@ -62,6 +62,16 @@ fn update_tile_entity(
                 entities,
             );
 
+            update_fluid_side(
+                &mut commands,
+                &map,
+                &meshes,
+                &change_request.hex,
+                &change_request.new_data,
+                &data.fluids,
+                entities,
+            );
+
             // TODO: Neighbor updates should be triggered separately to avoid updating tiles multiple times when editing an area instead of a single tile... if that ever becomes an option.
             for neighbor in change_request.hex.all_neighbors() {
                 if let Some(neighbor_data) = map.get_tile(neighbor)
@@ -82,6 +92,16 @@ fn update_tile_entity(
                         surface_data,
                         &neighbor,
                         neighbor_data,
+                        neighbor_entities,
+                    );
+
+                    update_fluid_side(
+                        &mut commands,
+                        &map,
+                        &meshes,
+                        &neighbor,
+                        neighbor_data,
+                        &data.fluids,
                         neighbor_entities,
                     );
                 }
@@ -157,7 +177,9 @@ fn update_top(
         error!("Unable to find a transform for the hex top at {:?}", hex);
     }
 
-    top_commands.insert(MeshMaterial3d(surface_data.top.clone()));
+    top_commands.insert(MeshMaterial3d(
+        surface_data.top_material(tile_data.fluid.is_some()).clone(),
+    ));
 }
 
 fn update_fluid(
@@ -213,4 +235,41 @@ fn update_fluid(
             entities.fluid = None;
         }
     }
+}
+
+/// Respawns the sides of the fluid column, since they depend on the neighbors as well.
+fn update_fluid_side(
+    commands: &mut Commands,
+    map: &GameMap,
+    meshes: &HexagonMeshes,
+    hex: &Hex,
+    tile_data: &TileData,
+    fluid_manifest: &FluidDataManifest,
+    entities: &mut MapTileEntityBundle,
+) {
+    if let Some(fluid_side) = entities.fluid_side.take() {
+        commands.entity(fluid_side).despawn();
+    }
+
+    let Some(fluid) = &tile_data.fluid else {
+        return;
+    };
+
+    let Some(fluid_data) = fluid_manifest.visuals.get(&fluid.kind) else {
+        error!(
+            "Unable to find a fluid with id {:?} for tile {hex:?}",
+            fluid.kind
+        );
+        return;
+    };
+
+    entities.fluid_side = map_spawning::spawn_fluid_side(
+        commands,
+        meshes,
+        map,
+        *hex,
+        tile_data,
+        entities.tile_parent,
+        fluid_data,
+    );
 }

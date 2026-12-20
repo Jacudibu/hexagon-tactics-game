@@ -1,11 +1,11 @@
 use crate::data::{AllDataManifests, FluidVisuals, TileSurfaceVisuals};
-use crate::load::HexagonMeshes;
+use crate::load::{FluidSides, HexagonMeshes};
 use crate::map::{HEX_LAYOUT, MapState, calculate_fluid_height};
 use crate::{AppState, map};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use hexx::Hex;
 use hexx::storage::{HexStore, HexagonalMap};
+use hexx::{EdgeDirection, Hex};
 use simulation::{Fluid, GameMap, Id, SpawnTiles, TileData, TileSurfaceData};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -161,7 +161,7 @@ fn spawn_map(
                 Name::new(format!("Tile Top [{},{}]", hex.x, hex.y)),
                 Transform::from_xyz(0.0, map::calculate_tile_height(tile_data.height), 0.0),
                 Mesh3d(meshes.flat.clone()),
-                MeshMaterial3d(surface_data.top.clone()),
+                MeshMaterial3d(surface_data.top_material(tile_data.fluid.is_some()).clone()),
                 Pickable::default(),
                 HexagonMeshComponent { hex },
                 ChildOf(tile_parent),
@@ -183,13 +183,16 @@ fn spawn_map(
         };
 
         // Missing fluid visuals only leaves out the fluid mesh, the tile itself is still registered.
-        let fluid = tile_data.fluid.as_ref().and_then(|fluid| {
-            let Some(fluid_data) = manifests.fluids.visuals.get(&fluid.kind) else {
+        let fluid_data = tile_data.fluid.as_ref().and_then(|fluid| {
+            let fluid_data = manifests.fluids.visuals.get(&fluid.kind);
+            if fluid_data.is_none() {
                 error!("Unable to find fluid {:?} for tile {hex:?}", fluid.kind);
-                return None;
-            };
+            }
+            fluid_data.map(|data| (fluid, data))
+        });
 
-            Some(spawn_fluid(
+        let fluid = fluid_data.map(|(fluid, fluid_data)| {
+            spawn_fluid(
                 &mut commands,
                 &meshes,
                 hex,
@@ -197,7 +200,19 @@ fn spawn_map(
                 tile_parent,
                 fluid,
                 fluid_data,
-            ))
+            )
+        });
+
+        let fluid_side = fluid_data.and_then(|(_, fluid_data)| {
+            spawn_fluid_side(
+                &mut commands,
+                &meshes,
+                &map,
+                hex,
+                tile_data,
+                tile_parent,
+                fluid_data,
+            )
         });
 
         entities.insert(
@@ -207,6 +222,7 @@ fn spawn_map(
                 top,
                 side,
                 fluid,
+                fluid_side,
             },
         );
     }
@@ -269,6 +285,77 @@ pub fn spawn_fluid(
             ChildOf(tile_parent),
         ))
         .id()
+}
+
+/// Spawns the sides of the fluid column between the tile top and the fluid surface,
+/// on all sides where a neighbor's surface is lower than the fluid surface.
+///
+/// Returns [None] if the tile has no fluid or no side is visible.
+pub fn spawn_fluid_side(
+    commands: &mut Commands,
+    meshes: &HexagonMeshes,
+    map: &GameMap,
+    hex: Hex,
+    tile_data: &TileData,
+    tile_parent: Entity,
+    fluid_data: &FluidVisuals,
+) -> Option<Entity> {
+    let fluid = tile_data.fluid.as_ref()?;
+    let sides = visible_fluid_sides(map, hex, tile_data);
+    if sides == FluidSides::NONE {
+        return None;
+    }
+
+    let Some(mesh) = meshes.fluid_sides.get(&(fluid.height, sides)) else {
+        error!(
+            "Was unable to find fluid side mesh for fluid height {} on tile {hex:?}!",
+            fluid.height
+        );
+        return None;
+    };
+
+    commands
+        .spawn((
+            Name::new(format!("Tile Fluid Side [{},{}]", hex.x, hex.y)),
+            Transform::from_xyz(0.0, map::calculate_tile_height(tile_data.height), 0.0),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(fluid_data.top.clone()),
+            Pickable::default(),
+            NotShadowCaster,
+            HexagonMeshComponent { hex },
+            ChildOf(tile_parent),
+        ))
+        .id()
+        .into()
+}
+
+/// Height of the topmost surface of a tile: the fluid surface, if there is any fluid.
+#[must_use]
+fn surface_height(tile_data: &TileData) -> f32 {
+    match &tile_data.fluid {
+        Some(fluid) => calculate_fluid_height(tile_data.height, fluid.height),
+        None => map::calculate_tile_height(tile_data.height),
+    }
+}
+
+/// The sides of a tile's fluid column that face a lower surface or the map's border.
+#[must_use]
+pub fn visible_fluid_sides(map: &GameMap, hex: Hex, tile_data: &TileData) -> FluidSides {
+    let Some(fluid) = &tile_data.fluid else {
+        return FluidSides::NONE;
+    };
+    if fluid.height == 0 {
+        return FluidSides::NONE;
+    }
+
+    let fluid_surface = calculate_fluid_height(tile_data.height, fluid.height);
+    EdgeDirection::ALL_DIRECTIONS
+        .into_iter()
+        .filter(|direction| match map.tiles.get(hex.neighbor(*direction)) {
+            None => true,
+            Some(neighbor) => surface_height(neighbor) < fluid_surface,
+        })
+        .fold(FluidSides::NONE, FluidSides::with)
 }
 
 fn despawn_map(
@@ -337,10 +424,94 @@ pub struct MapTileEntityBundle {
     pub top: Entity,
     pub side: Option<Entity>,
     pub fluid: Option<Entity>,
+    pub fluid_side: Option<Entity>,
 }
 
 /// Attached to all hexagon meshes for picking
 #[derive(Component, Debug)]
 pub struct HexagonMeshComponent {
     pub hex: Hex,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tile(height: u8, fluid_height: Option<u8>) -> TileData {
+        TileData {
+            height,
+            surface: Id::from_name("Grass"),
+            fluid: fluid_height.map(|height| Fluid {
+                height,
+                kind: Id::from_name("Water"),
+            }),
+        }
+    }
+
+    /// A map of radius 1 with `center` in the middle, surrounded by `neighbors`.
+    fn map_with(center: TileData, neighbors: impl Fn(EdgeDirection) -> TileData) -> GameMap {
+        GameMap {
+            radius: 1,
+            tiles: HexagonalMap::new(Hex::ZERO, 1, |hex| {
+                if hex == Hex::ZERO {
+                    center.clone()
+                } else {
+                    neighbors(Hex::ZERO.main_direction_to(hex))
+                }
+            }),
+            spawn_positions: vec![SpawnTiles::default()],
+        }
+    }
+
+    #[test]
+    fn tile_without_fluid_has_no_fluid_sides() {
+        let map = map_with(tile(2, None), |_| tile(1, None));
+
+        let sides = visible_fluid_sides(&map, Hex::ZERO, map.get_tile_unchecked(Hex::ZERO));
+
+        assert_eq!(FluidSides::NONE, sides);
+    }
+
+    #[test]
+    fn fluid_next_to_the_same_fluid_has_no_fluid_sides() {
+        let map = map_with(tile(1, Some(1)), |_| tile(1, Some(1)));
+
+        let sides = visible_fluid_sides(&map, Hex::ZERO, map.get_tile_unchecked(Hex::ZERO));
+
+        assert_eq!(FluidSides::NONE, sides);
+    }
+
+    #[test]
+    fn fluid_has_sides_towards_lower_surfaces_only() {
+        let lower = EdgeDirection::ALL_DIRECTIONS[2];
+        let lower_fluid = EdgeDirection::ALL_DIRECTIONS[5];
+        let map = map_with(tile(2, Some(1)), |direction| {
+            if direction == lower {
+                tile(2, None)
+            } else if direction == lower_fluid {
+                tile(1, Some(1))
+            } else {
+                tile(3, None)
+            }
+        });
+
+        let sides = visible_fluid_sides(&map, Hex::ZERO, map.get_tile_unchecked(Hex::ZERO));
+
+        assert_eq!(FluidSides::NONE.with(lower).with(lower_fluid), sides);
+    }
+
+    #[test]
+    fn fluid_at_the_map_border_has_sides_towards_the_border_only() {
+        let map = map_with(tile(1, Some(1)), |_| tile(1, Some(1)));
+        let border_tile = Hex::ZERO.neighbor(EdgeDirection::ALL_DIRECTIONS[0]);
+        let expected = EdgeDirection::ALL_DIRECTIONS
+            .into_iter()
+            .filter(|direction| map.get_tile(border_tile.neighbor(*direction)).is_none())
+            .fold(FluidSides::NONE, FluidSides::with);
+
+        let sides = visible_fluid_sides(&map, border_tile, map.get_tile_unchecked(border_tile));
+
+        assert_ne!(FluidSides::NONE, expected);
+        assert_eq!(expected, sides);
+    }
 }

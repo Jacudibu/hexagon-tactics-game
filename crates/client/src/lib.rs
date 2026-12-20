@@ -4,6 +4,7 @@ mod load;
 mod main_menu;
 mod map;
 mod map_editor;
+mod tile_material;
 mod ui;
 
 use crate::camera::CameraPlugin;
@@ -12,12 +13,14 @@ use crate::load::LoadPlugin;
 use crate::main_menu::MainMenuPlugin;
 use crate::map::MapPlugin;
 use crate::map_editor::MapEditorPlugin;
+use crate::tile_material::TileMaterialPlugin;
 use crate::ui::GuiSettingsPlugin;
 use bevy::prelude::*;
 
 pub fn create_client_app() -> App {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
+        .add_plugins(TileMaterialPlugin)
         .add_plugins(DataPlugin)
         .add_plugins(LoadPlugin)
         .add_plugins(GuiSettingsPlugin)
