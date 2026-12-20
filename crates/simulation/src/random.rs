@@ -12,6 +12,15 @@ pub trait Random {
     /// If `bound` is 0.
     fn below(&mut self, bound: u32) -> u32;
 
+    /// Returns a number in `min..=max`, with every value equally likely.
+    ///
+    /// # Panics
+    /// If `min` is greater than `max`, or the range covers every `u32`.
+    fn between(&mut self, min: u32, max: u32) -> u32 {
+        assert!(min <= max, "min {min} is greater than max {max}");
+        min + self.below(max - min + 1)
+    }
+
     /// Returns one of `items`, with every item equally likely, or `None` if there are none.
     fn choose<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
         if items.is_empty() {
@@ -119,6 +128,24 @@ mod tests {
 
         for _ in 0..1000 {
             assert!(random.below(3) < 3);
+        }
+    }
+
+    #[test]
+    fn between_includes_both_ends() {
+        let mut random = FixedRandom::new([0, 2, 3]);
+
+        assert_eq!(1, random.between(1, 3));
+        assert_eq!(3, random.between(1, 3));
+        assert_eq!(1, random.between(1, 3));
+    }
+
+    #[test]
+    fn seeded_between_stays_within_range() {
+        let mut random = SeededRandom::from_seed(7);
+
+        for _ in 0..1000 {
+            assert!((1..=3).contains(&random.between(1, 3)));
         }
     }
 
