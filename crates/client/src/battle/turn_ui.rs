@@ -308,7 +308,7 @@ mod tests {
     };
     use crate::battle::BattleSystems;
     use crate::battle::UseSkillCommand;
-    use crate::battle::test_support::{MELEE_ATTACK, battle_app, enemy_positions, turns_app};
+    use crate::battle::test_support::{AIM, MELEE_ATTACK, battle_app, turns_app};
     use crate::battle::unit_actions::SelectedUnitAction;
     use crate::map::ActiveUnitHighlights;
     use bevy::prelude::*;
@@ -434,15 +434,15 @@ mod tests {
     #[test]
     fn a_skill_the_active_unit_cannot_afford_cannot_be_chosen() {
         let mut app = turns_app();
-        let unit = app.world().resource::<Battle>().active_turn().unwrap().unit;
-        let enemies = enemy_positions(&app);
-        // Two attacks of 2 AP spend all 4. Each kills a slime of the test, so two are needed.
-        assert!(enemies.len() >= 2, "the test battle has too few enemies");
-        for target in &enemies[..2] {
+        let battle = app.world().resource::<Battle>();
+        let unit = battle.active_turn().unwrap().unit;
+        let tile = battle.position(unit).unwrap();
+        // Aiming twice for 2 AP each spends all 4.
+        for _ in 0..2 {
             app.world_mut().write_message(UseSkillCommand {
                 unit,
-                skill: MELEE_ATTACK,
-                target: *target,
+                skill: AIM,
+                target: tile,
             });
             app.update();
         }

@@ -3,16 +3,18 @@
 use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
 use crate::battle::unit_actions::{AttackMode, SelectedUnitAction};
-use crate::battle::{PlaceUnitCommand, StartBattleCommand, StartTurnsCommand};
+use crate::battle::{
+    EndTurnCommand, PlaceUnitCommand, StartBattleCommand, StartTurnsCommand, UseSkillCommand,
+};
 use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
-    BaseStats, Battle, BattleUnitId, Condition, Definitions, ENEMY_MONSTER, GameMap, Hex,
-    HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE, Skill, SkillEffect, SpawnSide,
-    SpawnTiles, StatusEffect, TargetShape, TeamId, TeamOwner, TileData, UnitClass, UnitDefinitions,
-    UnitRace, Weapon,
+    BaseStats, Battle, BattleOutcome, BattleUnitId, Condition, Definitions, ENEMY_MONSTER, GameMap,
+    Hex, HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE, Skill, SkillEffect,
+    SpawnSide, SpawnTiles, StatusEffect, TargetShape, TeamId, TeamOwner, TileData, UnitClass,
+    UnitDefinitions, UnitRace, Weapon,
 };
 
 fn stats() -> BaseStats {
@@ -285,4 +287,70 @@ pub(super) fn active_unit_owner(app: &App) -> Option<TeamOwner> {
     let battle = app.world().resource::<Battle>();
     let turn = battle.active_turn()?;
     battle.unit(turn.unit).map(|unit| unit.team.owner())
+}
+
+/// Has the squad kill every enemy with [MELEE_ATTACK], through the commands, so the battle is won. A squad
+/// unit out of action points ends its turn; the enemies end theirs on their own.
+pub(super) fn win_battle(app: &mut App) {
+    for _ in 0..100 {
+        let battle = app.world().resource::<Battle>();
+        if battle.outcome().is_some() {
+            break;
+        }
+        let turn = battle.active_turn().unwrap();
+        if battle.unit(turn.unit).unwrap().team == TeamId::Player {
+            let target = enemy_positions(app)
+                .into_iter()
+                .find(|hex| {
+                    battle
+                        .unit_at(*hex)
+                        .is_some_and(|unit| battle.is_alive(unit))
+                })
+                .unwrap();
+            if turn.action_points >= 2 {
+                app.world_mut().write_message(UseSkillCommand {
+                    unit: turn.unit,
+                    skill: MELEE_ATTACK,
+                    target,
+                });
+            } else {
+                app.world_mut()
+                    .write_message(EndTurnCommand { unit: turn.unit });
+            }
+        }
+        app.update();
+    }
+    assert_eq!(
+        Some(BattleOutcome::Victory),
+        app.world().resource::<Battle>().outcome()
+    );
+}
+
+/// Has the active squad unit wipe out its own squad with a [FIREBALL], through the commands, so the battle
+/// is lost. The squad stands next to each other on its spawn positions.
+pub(super) fn lose_battle(app: &mut App) {
+    let battle = app.world().resource::<Battle>();
+    let map = app.world().resource::<GameMap>();
+    let skills = &app.world().resource::<SkillManifest>().definitions;
+    let unit = battle.active_turn().unwrap().unit;
+    let target = battle
+        .skill_targets(map, unit, FIREBALL, skills)
+        .into_iter()
+        .find(|hex| {
+            battle
+                .plan_skill(map, unit, FIREBALL, skills, *hex)
+                .is_ok_and(|planned| planned.outcome == Some(BattleOutcome::Defeat))
+        })
+        .expect("no fireball wipes out the squad");
+
+    app.world_mut().write_message(UseSkillCommand {
+        unit,
+        skill: FIREBALL,
+        target,
+    });
+    app.update();
+    assert_eq!(
+        Some(BattleOutcome::Defeat),
+        app.world().resource::<Battle>().outcome()
+    );
 }

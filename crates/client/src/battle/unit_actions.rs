@@ -1,17 +1,18 @@
 use crate::AppState;
 use crate::battle::move_animation::{UnitsMoving, no_unit_is_moving};
-use crate::battle::{BattleSystems, TurnEnded};
+use crate::battle::{BattleEnded, BattleSystems, TurnEnded};
+use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use simulation::{Id, Skill};
+use simulation::{Battle, Id, Skill};
 
 /// What the player is about to do with the active unit, chosen with the buttons next to "End turn".
 /// Only one action is chosen at a time.
 ///
 /// - A right-click goes back to [SelectedUnitAction::None], unless the mouse was dragged while the button
 ///   was held, so dragging still turns the camera.
-/// - The end of the turn goes back to [SelectedUnitAction::None] as well.
+/// - The end of the turn or of the battle goes back to [SelectedUnitAction::None] as well.
 /// - While an action is chosen, clicks are meant for it, so selecting units is not possible. Hovering is.
 pub(super) struct UnitActionsPlugin;
 impl Plugin for UnitActionsPlugin {
@@ -21,6 +22,7 @@ impl Plugin for UnitActionsPlugin {
             (
                 leave_action_on_right_click.run_if(no_unit_is_moving),
                 leave_action_when_the_turn_ends.run_if(on_message::<TurnEnded>),
+                leave_action_when_the_battle_ends.run_if(on_message::<BattleEnded>),
             )
                 .run_if(in_state(AppState::Battle))
                 .after(BattleSystems::Commands),
@@ -58,13 +60,32 @@ impl ComputedStates for AttackMode {
 /// click, in logical pixels.
 const MAX_CLICK_DRAG: f32 = 5.0;
 
-/// Run condition: units can be selected, as no action is chosen and no unit is moving.
-pub(super) fn can_select_units(
-    action: Option<Res<State<SelectedUnitAction>>>,
-    moving: UnitsMoving,
-) -> bool {
-    // The state only exists during a battle.
-    action.is_some_and(|action| *action.get() == SelectedUnitAction::None) && !moving.any()
+/// Whether units can be selected by clicking: the battle goes on, no action is chosen and no unit is moving.
+#[derive(SystemParam)]
+pub(super) struct UnitSelectability<'w, 's> {
+    battle: Option<Res<'w, Battle>>,
+    action: Option<Res<'w, State<SelectedUnitAction>>>,
+    moving: UnitsMoving<'w, 's>,
+}
+
+impl UnitSelectability<'_, '_> {
+    #[must_use]
+    pub(super) fn allowed(&self) -> bool {
+        // The state only exists during a battle.
+        self.battle
+            .as_ref()
+            .is_some_and(|battle| battle.outcome().is_none())
+            && self
+                .action
+                .as_ref()
+                .is_some_and(|action| *action.get() == SelectedUnitAction::None)
+            && !self.moving.any()
+    }
+}
+
+/// Run condition: units can be selected, see [UnitSelectability].
+pub(super) fn can_select_units(selectability: UnitSelectability) -> bool {
+    selectability.allowed()
 }
 
 /// Tells right-clicks from right-drags.
@@ -134,11 +155,21 @@ fn leave_action_when_the_turn_ends(
     next_action.set(SelectedUnitAction::None);
 }
 
+fn leave_action_when_the_battle_ends(
+    mut ended: MessageReader<BattleEnded>,
+    mut next_action: ResMut<NextState<SelectedUnitAction>>,
+) {
+    ended.clear();
+    next_action.set(SelectedUnitAction::None);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MAX_CLICK_DRAG, RightClickTracker, SelectedUnitAction, UnitActionsPlugin};
+    use super::{
+        MAX_CLICK_DRAG, RightClickTracker, SelectedUnitAction, UnitActionsPlugin, can_select_units,
+    };
     use crate::battle::EndTurnCommand;
-    use crate::battle::test_support::turns_app;
+    use crate::battle::test_support::{lose_battle, turns_app};
     use bevy::input::mouse::AccumulatedMouseMotion;
     use bevy::prelude::*;
     use simulation::Battle;
@@ -251,5 +282,16 @@ mod tests {
         app.update();
 
         assert_eq!(SelectedUnitAction::None, action(&app));
+    }
+
+    #[test]
+    fn the_end_of_the_battle_leaves_the_action_and_units_can_no_longer_be_selected() {
+        let mut app = app();
+        lose_battle(&mut app);
+        app.update();
+
+        assert_eq!(SelectedUnitAction::None, action(&app));
+        // The battle has ended, though no action is chosen anymore.
+        assert!(!app.world_mut().run_system_cached(can_select_units).unwrap());
     }
 }

@@ -1,4 +1,5 @@
 mod attack_action;
+mod battle_end_ui;
 mod damage_numbers;
 mod move_action;
 mod move_animation;
@@ -15,6 +16,7 @@ mod unit_stat_popups;
 
 use crate::AppState;
 use crate::battle::attack_action::AttackActionPlugin;
+use crate::battle::battle_end_ui::BattleEndUiPlugin;
 use crate::battle::damage_numbers::DamageNumbersPlugin;
 use crate::battle::move_action::MoveActionPlugin;
 use crate::battle::move_animation::MoveAnimationPlugin;
@@ -30,12 +32,12 @@ use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{
-    AppliedStatusEffect, Battle, BattlePhase, BattleUnitId, GameMap, Hex, Id, Run, Skill,
-    SkillDefinitions, SkillHit, TeamOwner, Turn,
+    AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex, Id, Run,
+    Skill, SkillDefinitions, SkillHit, TeamOwner, Turn,
 };
 use std::path::PathBuf;
 
-/// A battle, from loading its map to placing the squad.
+/// A battle, from loading its map to its end.
 ///
 /// 1. [StartBattleCommand] opens [AppState::Battle] and loads the battle map
 /// 2. Once the map is ready, the [Battle] starts with the enemies placed, or the game returns to the main menu
@@ -51,6 +53,11 @@ use std::path::PathBuf;
 ///    answered by [SkillUsed] with the damage dealt and the status effects applied. The player chooses the
 ///    skill and the target in the skill's attack mode, see [SelectedUnitAction]; skills on the caster
 ///    only, such as Aim, are used on the unit's own tile.
+/// 9. The battle ends as soon as one side has no living units left, even in the middle of a turn: the
+///    [SkillUsed] of the deciding use reports the [BattleOutcome], and [BattleEnded] follows it. From then
+///    on, the battle accepts no more commands, and a victory or defeat screen is shown.
+/// 10. After a defeat, [EndRunCommand] ends the [Run] and returns to the main menu, answered by [RunEnded].
+///     After a victory, there is no way on yet.
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
@@ -71,6 +78,7 @@ impl Plugin for BattlePlugin {
         app.add_plugins(AttackActionPlugin);
         app.add_plugins(DamageNumbersPlugin);
         app.add_plugins(StatusEffectMarkersPlugin);
+        app.add_plugins(BattleEndUiPlugin);
     }
 }
 
@@ -102,6 +110,9 @@ impl Plugin for BattleCommandsPlugin {
         app.add_message::<UnitMoved>();
         app.add_message::<UseSkillCommand>();
         app.add_message::<SkillUsed>();
+        app.add_message::<BattleEnded>();
+        app.add_message::<EndRunCommand>();
+        app.add_message::<RunEnded>();
 
         app.add_systems(
             Update,
@@ -116,6 +127,7 @@ impl Plugin for BattleCommandsPlugin {
                     end_turn_command_listener.run_if(on_message::<EndTurnCommand>),
                     move_unit_command_listener.run_if(on_message::<MoveUnitCommand>),
                     use_skill_command_listener.run_if(on_message::<UseSkillCommand>),
+                    end_run_command_listener.run_if(on_message::<EndRunCommand>),
                 )
                     .chain()
                     .run_if(resource_exists::<Battle>)
@@ -288,7 +300,28 @@ pub struct SkillUsed {
         expect(dead_code, reason = "part of the result, nothing needs it yet")
     )]
     pub status_effects: Vec<AppliedStatusEffect>,
+    /// How the battle ended, if this use of the skill decided it, or `None` if the battle goes on.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, BattleEnded follows it")
+    )]
+    pub outcome: Option<BattleOutcome>,
 }
+
+/// Sent once the battle has ended, right after the result of the command that decided it.
+/// Nobody acts anymore; what comes next depends on the `outcome`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BattleEnded {
+    pub outcome: BattleOutcome,
+}
+
+/// Send this [Message] after a lost battle to end the [Run] and return to the main menu.
+#[derive(Message, Clone, Copy)]
+pub struct EndRunCommand;
+
+/// Sent after an [EndRunCommand] ended the [Run]. The game returns to the main menu.
+#[derive(Message, Clone, Copy)]
+pub struct RunEnded;
 
 fn start_battle_command_listener(
     mut messages: MessageReader<StartBattleCommand>,
@@ -441,6 +474,7 @@ fn use_skill_command_listener(
     skills: Res<SkillManifest>,
     status_effects: Res<StatusEffectManifest>,
     mut used: MessageWriter<SkillUsed>,
+    mut ended: MessageWriter<BattleEnded>,
 ) {
     let definitions = SkillDefinitions {
         skills: &skills.definitions,
@@ -462,7 +496,12 @@ fn use_skill_command_listener(
                     action_points: skill_use.action_points,
                     hits: skill_use.hits,
                     status_effects: skill_use.status_effects,
+                    outcome: skill_use.outcome,
                 });
+                if let Some(outcome) = skill_use.outcome {
+                    info!("The battle has ended: {outcome:?}");
+                    ended.write(BattleEnded { outcome });
+                }
             }
             Err(error) => warn!(
                 "Could not use skill {:?} of unit {:?} on {:?}: {error}",
@@ -470,6 +509,32 @@ fn use_skill_command_listener(
             ),
         }
     }
+}
+
+/// Ends the run after a lost battle: the [Run] is discarded and the game returns to the main menu.
+fn end_run_command_listener(
+    mut commands: Commands,
+    mut messages: MessageReader<EndRunCommand>,
+    battle: Res<Battle>,
+    run: Option<Res<Run>>,
+    mut unload_map: MessageWriter<UnloadMapCommand>,
+    mut run_ended: MessageWriter<RunEnded>,
+) {
+    // Several commands in one frame still end the run once.
+    messages.clear();
+
+    if battle.outcome() != Some(BattleOutcome::Defeat) {
+        warn!("Could not end the run: the battle was not lost");
+        return;
+    }
+    if run.is_none() {
+        warn!("Could not end the run: it has ended already");
+        return;
+    }
+
+    commands.remove_resource::<Run>();
+    unload_map.write(UnloadMapCommand::UnloadAndReturnToMainMenu);
+    run_ended.write(RunEnded);
 }
 
 /// For now, the AI only ends the turns of its units, through the same command as the player.
@@ -492,20 +557,21 @@ fn clean_up(mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::{
-        EndTurnCommand, MoveUnitCommand, PlaceUnitCommand, RemoveUnitCommand, SkillUsed,
-        StartBattleCommand, StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved,
-        UnitPlaced, UnitRemoved, UseSkillCommand,
+        BattleEnded, EndRunCommand, EndTurnCommand, MoveUnitCommand, PlaceUnitCommand,
+        RemoveUnitCommand, RunEnded, SkillUsed, StartBattleCommand, StartTurnsCommand, TEST_MAP,
+        TurnEnded, TurnsStarted, UnitMoved, UnitPlaced, UnitRemoved, UseSkillCommand,
     };
     use crate::AppState;
     use crate::battle::test_support::{
         MELEE_ATTACK, active_unit_owner, app, battle_app, enemy_positions, first_squad_unit,
-        load_map, map, place_squad, turns_app,
+        load_map, lose_battle, map, place_squad, turns_app, win_battle,
     };
     use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use simulation::{
-        Battle, BattlePhase, GameMap, Hex, MOVEMENT_COST, STARTING_SQUAD_SIZE, TeamId, TeamOwner,
+        Battle, BattleOutcome, BattlePhase, GameMap, Hex, MOVEMENT_COST, Run, STARTING_SQUAD_SIZE,
+        TeamId, TeamOwner,
     };
     use std::path::PathBuf;
 
@@ -838,5 +904,117 @@ mod tests {
         assert!(app.world().resource::<Messages<SkillUsed>>().is_empty());
         let battle = app.world().resource::<Battle>();
         assert!(battle.is_alive(battle.unit_at(target).unwrap()));
+    }
+
+    #[test]
+    fn use_skill_command_killing_the_last_enemy_reports_the_victory() {
+        let mut app = turns_app();
+
+        win_battle(&mut app);
+
+        let used = app.world().resource::<Messages<SkillUsed>>();
+        let used = used.iter_current_update_messages().last().unwrap();
+        assert_eq!(Some(BattleOutcome::Victory), used.outcome);
+        let ended = app.world().resource::<Messages<BattleEnded>>();
+        assert_eq!(
+            vec![BattleEnded {
+                outcome: BattleOutcome::Victory
+            }],
+            ended
+                .iter_current_update_messages()
+                .copied()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(None, app.world().resource::<Battle>().active_turn());
+    }
+
+    #[test]
+    fn use_skill_command_wiping_out_the_squad_reports_the_defeat() {
+        let mut app = turns_app();
+
+        lose_battle(&mut app);
+
+        let used = app.world().resource::<Messages<SkillUsed>>();
+        let used = used.iter_current_update_messages().last().unwrap();
+        assert_eq!(Some(BattleOutcome::Defeat), used.outcome);
+        let ended = app.world().resource::<Messages<BattleEnded>>();
+        assert_eq!(
+            Some(&BattleEnded {
+                outcome: BattleOutcome::Defeat
+            }),
+            ended.iter_current_update_messages().next()
+        );
+    }
+
+    #[test]
+    fn commands_change_nothing_once_the_battle_has_ended() {
+        let mut app = turns_app();
+        win_battle(&mut app);
+        let battle = app.world().resource::<Battle>();
+        let (unit, position) = battle
+            .placed_units()
+            .find(|(unit, _)| battle.is_alive(*unit))
+            .unwrap();
+        let to = position
+            .all_neighbors()
+            .into_iter()
+            .find(|hex| battle.unit_at(*hex).is_none())
+            .unwrap();
+        app.world_mut()
+            .resource_mut::<Messages<SkillUsed>>()
+            .clear();
+
+        app.world_mut().write_message(EndTurnCommand { unit });
+        app.world_mut().write_message(MoveUnitCommand { unit, to });
+        app.world_mut().write_message(UseSkillCommand {
+            unit,
+            skill: MELEE_ATTACK,
+            target: position,
+        });
+        app.update();
+
+        assert!(app.world().resource::<Messages<TurnEnded>>().is_empty());
+        assert!(app.world().resource::<Messages<UnitMoved>>().is_empty());
+        assert!(app.world().resource::<Messages<SkillUsed>>().is_empty());
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(Some(position), battle.position(unit));
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Victory), battle.phase());
+    }
+
+    #[test]
+    fn end_run_command_after_a_defeat_ends_the_run_and_returns_to_the_main_menu() {
+        let mut app = turns_app();
+        lose_battle(&mut app);
+
+        app.world_mut().write_message(EndRunCommand);
+        app.update();
+
+        assert!(app.world().get_resource::<Run>().is_none());
+        assert!(!app.world().resource::<Messages<RunEnded>>().is_empty());
+        let unloads = app.world().resource::<Messages<UnloadMapCommand>>();
+        assert!(matches!(
+            unloads.iter_current_update_messages().next(),
+            Some(UnloadMapCommand::UnloadAndReturnToMainMenu)
+        ));
+    }
+
+    #[test]
+    fn end_run_command_during_or_after_a_won_battle_changes_nothing() {
+        let mut app = turns_app();
+        app.world_mut().write_message(EndRunCommand);
+        app.update();
+        assert!(app.world().get_resource::<Run>().is_some());
+
+        win_battle(&mut app);
+        app.world_mut().write_message(EndRunCommand);
+        app.update();
+
+        assert!(app.world().get_resource::<Run>().is_some());
+        assert!(app.world().resource::<Messages<RunEnded>>().is_empty());
+        assert!(
+            app.world()
+                .resource::<Messages<UnloadMapCommand>>()
+                .is_empty()
+        );
     }
 }
