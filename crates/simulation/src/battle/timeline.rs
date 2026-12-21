@@ -27,7 +27,37 @@ pub struct Turn {
     pub unit: BattleUnitId,
     /// What the unit has left to spend in this turn.
     pub action_points: u32,
+    /// The steps the unit can still move in this turn without spending action points. Starts at 0, see
+    /// [MOVEMENT_COST](super::MOVEMENT_COST).
+    pub movement_left: u32,
 }
+
+impl Turn {
+    /// The start of a turn: [ACTION_POINTS_PER_TURN] and no movement left.
+    fn start(unit: BattleUnitId) -> Self {
+        Self {
+            unit,
+            action_points: ACTION_POINTS_PER_TURN,
+            movement_left: 0,
+        }
+    }
+
+    /// Spends `action_points`. Nothing changes if the unit has fewer left.
+    pub(super) fn spend_action_points(
+        &mut self,
+        action_points: u32,
+    ) -> Result<(), NotEnoughActionPoints> {
+        self.action_points = self
+            .action_points
+            .checked_sub(action_points)
+            .ok_or(NotEnoughActionPoints)?;
+        Ok(())
+    }
+}
+
+/// An action costs more action points than the unit has left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct NotEnoughActionPoints;
 
 /// A unit's charge time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +105,15 @@ impl Timeline {
         self.active
     }
 
+    /// The active turn, to spend its action points. Fails if it is not `unit`'s turn.
+    pub(super) fn active_turn_mut(&mut self, unit: BattleUnitId) -> Result<&mut Turn, TurnError> {
+        let active = self.active.as_mut().ok_or(TurnError::NoActiveUnit)?;
+        if active.unit != unit {
+            return Err(TurnError::NotTheActiveUnit(active.unit));
+        }
+        Ok(active)
+    }
+
     pub(super) fn charge_time(&self, unit: BattleUnitId) -> Option<u32> {
         self.charges
             .iter()
@@ -91,11 +130,8 @@ impl Timeline {
         &mut self,
         unit: BattleUnitId,
         units: &[BattleUnit],
-    ) -> Result<Option<Turn>, EndTurnError> {
-        let active = self.active.ok_or(EndTurnError::NoActiveUnit)?;
-        if active.unit != unit {
-            return Err(EndTurnError::NotTheActiveUnit(active.unit));
-        }
+    ) -> Result<Option<Turn>, TurnError> {
+        let active = *self.active_turn_mut(unit)?;
 
         if let Some(charge) = self.charges.iter_mut().find(|charge| charge.unit == unit) {
             charge.charge_time = charge.charge_time.saturating_sub(END_TURN_COST)
@@ -143,10 +179,7 @@ impl Timeline {
                     Reverse(*placement),
                 )
             })
-            .map(|(_, charge)| Turn {
-                unit: charge.unit,
-                action_points: ACTION_POINTS_PER_TURN,
-            })
+            .map(|(_, charge)| Turn::start(charge.unit))
     }
 
     fn can_anyone_act(&self) -> bool {
@@ -179,18 +212,18 @@ fn team(units: &[BattleUnit], unit: BattleUnitId) -> TeamId {
     units.get(unit.0).map_or(TeamId::Enemy, |unit| unit.team)
 }
 
-/// Why a turn could not be ended.
+/// Why a unit could not act or end its turn: it is not its turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EndTurnError {
+pub enum TurnError {
     /// Units are still being placed, so nobody takes turns yet.
     TurnsNotStarted,
     /// No unit can act anymore.
     NoActiveUnit,
-    /// Only the active unit can end its turn. This is the active one.
+    /// Only the active unit can act and end its turn. This is the active one.
     NotTheActiveUnit(BattleUnitId),
 }
 
-impl Display for EndTurnError {
+impl Display for TurnError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::TurnsNotStarted => write!(f, "the turns have not started yet"),
@@ -202,12 +235,13 @@ impl Display for EndTurnError {
     }
 }
 
-impl std::error::Error for EndTurnError {}
+impl std::error::Error for TurnError {}
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ACTION_POINTS_PER_TURN, BattleUnit, BattleUnitId, Charge, EndTurnError, Timeline, Turn,
+        ACTION_POINTS_PER_TURN, BattleUnit, BattleUnitId, Charge, NotEnoughActionPoints, Timeline,
+        Turn, TurnError,
     };
     use crate::{BaseStats, Id, Monster, TeamId, Unit};
     use pretty_assertions::assert_eq;
@@ -446,6 +480,7 @@ mod tests {
         let turn = Turn {
             unit: BattleUnitId(1),
             action_points: ACTION_POINTS_PER_TURN,
+            movement_left: 0,
         };
         assert_eq!(Some(turn), next);
         assert_eq!(Some(turn), timeline.active());
@@ -507,7 +542,7 @@ mod tests {
 
         let result = timeline.end_turn(BattleUnitId(1), &units);
 
-        assert_eq!(Err(EndTurnError::NotTheActiveUnit(BattleUnitId(0))), result);
+        assert_eq!(Err(TurnError::NotTheActiveUnit(BattleUnitId(0))), result);
         assert_eq!(before, timeline);
     }
 
@@ -521,9 +556,39 @@ mod tests {
         assert_eq!(vec![BattleUnitId(0), BattleUnitId(1)], turns);
         assert_eq!(None, timeline.active());
         assert_eq!(
-            Err(EndTurnError::NoActiveUnit),
+            Err(TurnError::NoActiveUnit),
             timeline.end_turn(BattleUnitId(0), &units)
         );
         assert!(timeline.upcoming(8, &units).is_empty());
+    }
+
+    #[test]
+    fn spending_action_points_takes_them_from_the_turn() {
+        let mut turn = Turn::start(BattleUnitId(0));
+
+        assert_eq!(Ok(()), turn.spend_action_points(3));
+        assert_eq!(ACTION_POINTS_PER_TURN - 3, turn.action_points);
+    }
+
+    #[test]
+    fn spending_more_action_points_than_left_fails_and_changes_nothing() {
+        let mut turn = Turn::start(BattleUnitId(0));
+
+        let result = turn.spend_action_points(ACTION_POINTS_PER_TURN + 1);
+
+        assert_eq!(Err(NotEnoughActionPoints), result);
+        assert_eq!(Turn::start(BattleUnitId(0)), turn);
+    }
+
+    #[test]
+    fn only_the_active_units_turn_can_be_changed() {
+        let units = enemies(&[20, 10]);
+        let mut timeline = Timeline::start(ids(&units), &units);
+
+        assert!(timeline.active_turn_mut(BattleUnitId(0)).is_ok());
+        assert_eq!(
+            Err(TurnError::NotTheActiveUnit(BattleUnitId(0))),
+            timeline.active_turn_mut(BattleUnitId(1)).map(|turn| *turn)
+        );
     }
 }
