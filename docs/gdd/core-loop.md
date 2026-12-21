@@ -25,6 +25,7 @@ Everything here is an idea unless listed under Decided.
 - [x] A battle cannot start if the map has no set of spawn positions, or if the picked set has fewer player spawn positions than the squad has units or fewer enemy spawn positions than there are enemies; the error is logged and the game returns to the main menu
 - [ ] Enemies are a mix of units built like the player's and their own kinds
 - [x] For the prototype: full heal between battles
+- [x] Experience and levels gained in a battle stay with the squad (see units.md)
 - [x] For now, every status effect ends with the battle
 - [x] For now, units that died in battle come back for the next battle
 - [x] A run starts by picking the squad from a random pool of units, one pick at a time

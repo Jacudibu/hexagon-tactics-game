@@ -10,7 +10,7 @@
 - Further stretch goal: racial skills
 - Items are skipped at first, except weapons, which come in early as the minimum needed for basic attacks
 - Levels and unlockables come at the very end of the roadmap
-- Until levels exist, units keep their starting skills
+- Units keep their starting skills: levels exist, but gaining skills with them comes later
 
 ## Data (decided)
 - [x] Classes, races and monsters are defined in data files (`assets/data/classes.ron`, `races.ron` and `monsters.ron`), each with a name, a description and base stats
@@ -19,6 +19,24 @@
 - [x] Each race has a list of names for its units
 - [x] A new unit starts at full health
 - Stat values are placeholders: every race stat is 5, every class stat is 0, and the slime has every stat at 1
+
+## Levels (decided)
+- [x] After a won battle, every squad unit gains 120 experience, units that died included (every squad unit takes part in every battle)
+- [x] Every 100 experience give a level-up; leftover experience carries over to the next level, and several level-ups at once are possible. There is no maximum level and no experience curve for now
+- [x] Classes, races and monsters have growth ranges: a minimum and a maximum for every stat
+- [x] On each level-up, each stat increases by a random value between the summed minimum and maximum growth of the unit's class and race, rolled with the run's seeded RNG, outside of battles (see combat.md: no RNG in battles). A higher maximum health raises the current health by as much
+- [x] Monsters start at level 1. Their growth ranges are not used until enemy scaling
+- [x] Experience and levels stay with the squad between battles, unlike health and status effects (see core-loop.md)
+- [x] The victory screen shows every squad unit with an experience bar that fills up, once per level for several level-ups. On each level-up, a short popup next to the unit shows the stat increases; "Continue" becomes clickable once every bar and popup is done (see combat.md)
+- [x] A unit's stat popup and panel in battle and its card in the squad selection show its level and its experience towards the next level
+- Skills on level-up, leveled monsters, enemy scaling and unlockables come later
+
+Placeholder growth ranges:
+- Races: 0 to 2 for every stat
+- Classes: 0 to 1 for every stat. Together a humanoid gains 0 to 3 per stat and level
+- Slime: 0 to 1 for every stat
+
+Timings of the victory screen (picked for now): the bars wait 0.5 seconds, then fill at one level per second; each level-up popup is shown for 1.5 seconds while its bar waits
 
 ## Skills and weapons as data (decided)
 - [x] Skills and weapons are defined in data files (`assets/data/skills.ron` and `weapons.ron`)
@@ -83,5 +101,4 @@ Idea:
 - Base stats and values (the current ones are placeholders)
 - Whether classes are fixed or a base for customization
 - Passive effects per class
-- How levels are gained
 - How many skills a unit starts with

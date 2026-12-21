@@ -77,7 +77,7 @@
 - [x] Defeat condition: every unit of the player's team is dead
   - [x] If both happen at once (e.g. an area attack kills the last units of both teams), the battle is lost
   - [x] The outcome is checked after every action that can kill a unit; the battle ends right away, even in the middle of a turn, and the result of the deciding action reports it. Nobody acts afterwards
-  - [x] Victory: a "Victory" screen over the battle with a "Continue" button, which leads to the reward (see core-loop.md)
+  - [x] Victory: a "Victory" screen over the battle with a "Continue" button, which leads to the reward (see core-loop.md). The victory is rewarded as soon as the battle ends: between the title and the button, the screen shows the squad's experience bars and level-ups, and "Continue" stays disabled until they are done (see units.md)
   - [x] Defeat: a "Defeat" screen over the battle with a "Main menu" button, which ends the run (the squad is discarded) and returns to the main menu, which stands in for the meta hub for now (see core-loop.md)
   - [x] Once the battle has ended, the map and the battle buttons take no more input; the camera can still be moved
 - [ ] Facing is not a priority, but should be in the final prototype; it is shown by an arrow indicator on the tile (see visual-style.md)
