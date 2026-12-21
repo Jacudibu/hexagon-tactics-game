@@ -22,7 +22,9 @@
 
 ## Skills and weapons as data (decided)
 - [x] Skills and weapons are defined in data files (`assets/data/skills.ron` and `weapons.ron`)
-- [x] Each skill has a name, a description, an AP cost, a minimum and maximum range, targeting flags, a target shape and a damage percent (see combat.md)
+- [x] Each skill has a name, a description, an AP cost, a minimum and maximum range, targeting flags, a target shape and a list of effects (see combat.md)
+- [x] Skill effects: `Damage(percent)` deals that percentage of the caster's attack damage; `ApplyStatusEffect(status_effect, duration)` applies a status effect for `duration` turns of the unit hit (`Some(n)`), or without a time limit (`None`). The attacks only have `Damage`
+- [x] Status effects are defined in `assets/data/status_effects.ron` (see combat.md)
 - [x] Each weapon has a name, a description, base stats, a base attack and the basic attack skill it grants
 - [x] A humanoid unit has exactly one weapon: its class's starting weapon, which cannot be changed for now
 - [x] A humanoid's stats are the sum of its class, race and weapon stats; its skills are its weapon's basic attack plus its class's starting skills
@@ -31,10 +33,10 @@
 
 | Class | Starting weapon | Extra starting skills |
 |---|---|---|
-| Archer | Bow | none |
+| Archer | Bow | Aim |
 | Mage | Staff | Fireball |
 | Knight | Sword | none |
-| Rogue | Sword | none |
+| Rogue | Sword | Killer Instinct |
 
 | Weapon | Basic attack |
 |---|---|
@@ -43,7 +45,8 @@
 | Bow | Ranged Attack |
 
 Placeholder values:
-- Skills: Melee Attack costs 2 AP with range 1 to 1, Ranged Attack 2 AP with range 2 to 4 (both single target, enemies only), Fireball 2 AP with range 2 to 6 (a circle of radius 1 with a falloff of 33, hitting enemies, allies and the caster). Every skill deals 100 % damage
+- Skills: Melee Attack costs 2 AP with range 1 to 1, Ranged Attack 2 AP with range 2 to 4 (both single target, enemies only), Fireball 2 AP with range 2 to 6 (a circle of radius 1 with a falloff of 33, hitting enemies, allies and the caster). Every attack deals 100 % damage
+- Aim and Killer Instinct cost 2 AP each, with a range of 0 to 0 on the caster only (`Tile`, `can_target_self` only). Aim applies the Aim status effect without a time limit, Killer Instinct applies the Killer Instinct status effect with a duration of 2 (see combat.md for both status effects)
 - Weapons: every weapon has a base attack of 5 and every stat at 0
 - The slime has Melee Attack and a base attack of 1
 
@@ -67,10 +70,10 @@ Idea:
 
 | Class | Prep skill | Breaks on |
 |---|---|---|
-| Archer | Aim: head, next attack gets a bonus effect | moving |
+| Archer | Aim: the next attack deals more damage (see combat.md) | moving, taking damage |
 | Mage | TBD | TBD |
 | Knight | TBD | TBD |
-| Rogue | TBD | TBD |
+| Rogue | Killer Instinct (a short buff rather than a prep skill: faster and stronger for two turns) | nothing |
 
 ## Known
 - Units have a speed stat (turn order) and a jump stat (how much height they can traverse)
