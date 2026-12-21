@@ -23,6 +23,13 @@
   - [x] The "End turn" button ends the active unit's turn; the active unit's current AP are shown next to it
   - [x] The active unit's tile is highlighted on the map; the camera does not move to it
   - [x] For now, units of a team owned by the AI end their turn right away
+- [x] Only the active unit moves, spending AP (see "To try: action points" below)
+  - [x] The active unit is selected automatically when its turn starts
+  - [x] The "Move" button next to "End turn" enters move mode; clicking it again or right-clicking leaves it. A right-click only counts if the mouse was not dragged, so camera drags keep working. The unit stays in move mode after moving, and leaves it when its turn ends
+  - [x] "Move", "End turn" and the AP display sit together at the bottom center of the screen
+  - [x] In move mode, the reachable tiles are highlighted in shades that get darker the more AP reaching them costs: within the steps left, with 2 more AP, with 4 more AP. Hovering a reachable tile shows the path there; clicking it moves the unit
+  - [x] Entering move mode selects the active unit again. In move mode, clicking does not select other units; hovering them and their popups still work
+  - [x] The unit walks along the path at 2 tiles per second, in a straight line from tile to tile, height changes included. Input is blocked while it walks
 - [ ] Actions carry a time penalty that affects when the unit acts next
 - [x] Visible turn order bar
   - At the top center of the screen, showing the next 8 turns, starting with the active unit. Fast units can appear more than once
@@ -33,15 +40,16 @@
 - No RNG in battles: no hit chances, misses or random crits
 - Variety comes from passive effects and prep skills instead (see below)
 - [ ] What breaks a prep skill is defined per skill, not by a global rule
-- [ ] Tiles have different heights; a jump stat determines how much height a unit can traverse
-- [ ] For now, the jump stat also limits dropping down on the unit's own movement
+- [x] Tiles have different heights; a jump stat determines how much height a unit can traverse
+- [x] For now, the jump stat also limits dropping down on the unit's own movement
 - [ ] Units can be pushed; a fall higher than their jump stat damages them
 - [ ] Skills with knockback push units, also into fluids
 - [ ] Pushing a unit towards an occupied tile does nothing for now (collision damage or shoving the other unit along remain candidates for later)
 - Apart from movement and falling, height has no effect for now
-- [ ] Fluids can be crossed up to one tile deep (see maps.md)
-- [ ] A tile may only ever be occupied by one unit
-- [ ] Units can move through allies, but not through enemies
+- [x] Fluids can be crossed up to one tile deep (see maps.md)
+- [x] A tile may only ever be occupied by one unit
+- [x] Units can move through allies, but not through enemies
+  - Paths are the shortest way there; they never end on an occupied tile
 - [ ] Win condition: kill all enemies (for the foreseeable future)
 - [ ] Facing is not a priority, but should be in the final prototype; it is shown by an arrow indicator on the tile (see visual-style.md)
 - [ ] For now, facing affects damage: frontal attacks deal -X%, side attacks deal default damage, backstabs deal +X% bonus damage (X: TBD)
@@ -52,7 +60,7 @@
 ## To try: action points (Divinity-inspired)
 Limited to moving and attacking at first, so it stays easy to change.
 - AP per turn: 4 (placeholder)
-- Cost of moving: TBD
+- [x] Cost of moving: 2 AP buy as many steps as the unit's `movement` stat (placeholder). The steps can be spread over several moves in the same turn; leftover steps expire at the end of the turn. A move longer than the steps left buys the missing steps automatically, 2 AP per `movement` steps, as long as AP are left
 - Cost of a basic attack: TBD
 - Cost of a strong attack: TBD
 - How spent AP turns into delay on the timeline: ending a turn costs 100 charge time, and every unspent AP gives 10 back (placeholders), so spending AP delays the unit's next turn
