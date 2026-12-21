@@ -34,7 +34,10 @@ pub use hexx::Hex;
 pub use hexx::storage::HexagonalMap;
 pub use id::Id;
 pub use random::{Random, SeededRandom};
-pub use run::{OFFER_SIZE, PickError, Run, STARTING_SQUAD_SIZE};
+pub use run::{
+    OFFER_SIZE, PickError, RewardError, Run, RunStage, STARTING_SQUAD_SIZE, SkipRewardError,
+    StartBattleError,
+};
 pub use spawn_positions::{SpawnSide, SpawnTiles, TileOnBothSides};
 pub use team::{TeamId, TeamOwner};
 pub use unit::{Unit, UnitKind};
