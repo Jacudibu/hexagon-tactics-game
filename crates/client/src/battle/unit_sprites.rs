@@ -9,7 +9,8 @@ use crate::load::{ENEMY_SPAWN_COLOR, PLAYER_SPAWN_COLOR};
 use crate::map::{HEX_LAYOUT, TilePickingProxy, calculate_tile_height};
 use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
 use bevy::asset::AssetId;
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::image::TextureAccessError;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -31,7 +32,7 @@ impl Plugin for UnitSpritesPlugin {
         app.add_systems(
             Update,
             (
-                sync_unit_entities
+                sync_unit_entities()
                     .run_if(resource_exists_and_changed::<Battle>)
                     .in_set(BattleSystems::UnitEntities)
                     .after(start_move_animations),
@@ -149,49 +150,42 @@ fn create_team_rings(
     });
 }
 
-/// Unit entities, and whether they are walking along a path.
-type SyncedUnitEntities<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static UnitEntity,
-        &'static mut Transform,
-        &'static Children,
-        Has<MoveAnimation>,
-        Has<Corpse>,
-        Has<Selected>,
-        Has<Hovered>,
-        Has<Targeted>,
-    ),
->;
-
 /// Spawns, moves and despawns unit entities to match the [Battle], and turns those of dead units into
-/// [Corpse]s. A unit walking along a path is left where it is; it arrives at its tile by itself.
-fn sync_unit_entities(
+/// [Corpse]s. Each step sees the entities the steps before it spawned or despawned.
+fn sync_unit_entities() -> ScheduleConfigs<ScheduleSystem> {
+    (
+        despawn_unplaced_units,
+        move_unit_entities,
+        turn_dead_units_into_corpses,
+        spawn_placed_units,
+    )
+        .chain()
+        .into_configs()
+}
+
+/// Despawns the unit entities of units that are no longer placed.
+fn despawn_unplaced_units(
     mut commands: Commands,
     battle: Res<Battle>,
-    map: Res<GameMap>,
-    mut unit_entities: SyncedUnitEntities,
-    mut proxies: Query<&mut TilePickingProxy>,
-    sprites: Query<(), With<UnitSprite>>,
-    assets: SpriteAssets,
+    unit_entities: Query<(Entity, &UnitEntity)>,
 ) {
-    let mut shown = HashSet::new();
-    for (
-        entity,
-        unit_entity,
-        mut transform,
-        children,
-        walking,
-        corpse,
-        selected,
-        hovered,
-        targeted,
-    ) in &mut unit_entities
-    {
-        let Some(hex) = battle.position(unit_entity.unit) else {
+    for (entity, unit_entity) in &unit_entities {
+        if battle.position(unit_entity.unit).is_none() {
             commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// Puts unit entities on their units' tiles, and has their sprites stand in for those tiles when picking.
+/// A unit walking along a path is left where it is; it arrives at its tile by itself.
+fn move_unit_entities(
+    battle: Res<Battle>,
+    map: Res<GameMap>,
+    mut unit_entities: Query<(&UnitEntity, &mut Transform, &Children, Has<MoveAnimation>)>,
+    mut proxies: Query<&mut TilePickingProxy>,
+) {
+    for (unit_entity, mut transform, children, walking) in &mut unit_entities {
+        let Some(hex) = battle.position(unit_entity.unit) else {
             continue;
         };
         if !walking {
@@ -202,9 +196,35 @@ fn sync_unit_entities(
                 proxy.hex = hex;
             }
         }
-        shown.insert(unit_entity.unit);
+    }
+}
 
-        if corpse || battle.is_alive(unit_entity.unit) {
+/// Living unit entities, whether they are selected, hovered and targeted, and their children to find
+/// their sprites.
+type LivingUnitEntities<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static UnitEntity,
+        &'static Children,
+        Has<Selected>,
+        Has<Hovered>,
+        Has<Targeted>,
+    ),
+    Without<Corpse>,
+>;
+
+/// Turns the unit entities of units that died into [Corpse]s, shown with their dead sprite.
+fn turn_dead_units_into_corpses(
+    mut commands: Commands,
+    battle: Res<Battle>,
+    unit_entities: LivingUnitEntities,
+    sprites: Query<(), With<UnitSprite>>,
+    assets: SpriteAssets,
+) {
+    for (entity, unit_entity, children, selected, hovered, targeted) in &unit_entities {
+        if battle.is_alive(unit_entity.unit) {
             continue;
         }
         commands.entity(entity).insert(Corpse);
@@ -221,6 +241,21 @@ fn sync_unit_entities(
                 .insert(sprite_components(&visuals.dead, outline));
         }
     }
+}
+
+/// Spawns a unit entity for every placed unit that has none yet. Units that are already dead are
+/// spawned as [Corpse]s.
+fn spawn_placed_units(
+    mut commands: Commands,
+    battle: Res<Battle>,
+    map: Res<GameMap>,
+    unit_entities: Query<&UnitEntity>,
+    assets: SpriteAssets,
+) {
+    let shown: HashSet<BattleUnitId> = unit_entities
+        .iter()
+        .map(|unit_entity| unit_entity.unit)
+        .collect();
 
     for (id, hex) in battle.placed_units() {
         if shown.contains(&id) {
@@ -528,7 +563,7 @@ mod tests {
             .insert(SLIME, visuals());
         app.add_systems(
             Update,
-            sync_unit_entities.in_set(BattleSystems::UnitEntities),
+            sync_unit_entities().in_set(BattleSystems::UnitEntities),
         );
 
         let unit = first_squad_unit(&app);
