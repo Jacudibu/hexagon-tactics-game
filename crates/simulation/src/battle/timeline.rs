@@ -153,15 +153,22 @@ impl Timeline {
     /// The units whose turns come next, starting with the active unit, if every unit ended its turn
     /// with the action points it has now: the active unit with what it has left, everyone else with
     /// all of theirs. Fewer than `count` only if no unit can act anymore after them.
+    ///
+    /// Status effects run out as they would at the end of each of those turns, so a speed change ending
+    /// counts, too.
     pub(super) fn upcoming(&self, count: usize, units: &[BattleUnit]) -> Vec<BattleUnitId> {
         let mut timeline = self.clone();
+        let mut units = units.to_vec();
         let mut turns = Vec::with_capacity(count);
         while turns.len() < count
             && let Some(active) = timeline.active
         {
             turns.push(active.unit);
+            if let Some(unit) = units.get_mut(active.unit.0) {
+                unit.tick_status_effects();
+            }
             // Ending the active unit's turn cannot fail.
-            let _ = timeline.end_turn(active.unit, units);
+            let _ = timeline.end_turn(active.unit, &units);
         }
         turns
     }
@@ -213,7 +220,7 @@ impl Timeline {
 }
 
 fn speed(units: &[BattleUnit], unit: BattleUnitId) -> u32 {
-    units.get(unit.0).map_or(0, |unit| unit.unit.stats.speed)
+    units.get(unit.0).map_or(0, |unit| unit.stats().speed)
 }
 
 fn team(units: &[BattleUnit], unit: BattleUnitId) -> TeamId {
@@ -271,7 +278,7 @@ mod tests {
         };
         let mut unit = Unit::new_monster(Id::from_name("Slime"), &monster);
         unit.stats.speed = speed;
-        BattleUnit { unit, team }
+        BattleUnit::new(unit, team)
     }
 
     /// Enemies with the given speeds, placed in this order.

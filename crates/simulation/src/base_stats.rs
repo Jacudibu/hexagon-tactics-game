@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Standalone stats and modifiers for items, classes, status effects and other things.
 /// Will be tallied up into [crate::UnitStats].
-#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BaseStats {
     pub health: i32,
     pub mana: i32,

@@ -3,8 +3,12 @@ use crate::battle::BattleSystems;
 use crate::battle::unit_selection::{Hovered, Selected};
 use crate::battle::unit_sprites::UnitEntity;
 use crate::camera::EDGE_PAN_WIDTH;
-use crate::data::{SkillManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest};
-use crate::unit_description::{describe_attacks, describe_battle_stats, describe_kind};
+use crate::data::{
+    SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
+};
+use crate::unit_description::{
+    describe_attacks, describe_battle_stats, describe_kind, describe_status_effects,
+};
 use bevy::ecs::system::SystemParam;
 use bevy::feathers::constants::{fonts, size};
 use bevy::feathers::font_styles::InheritableFont;
@@ -12,10 +16,11 @@ use bevy::feathers::theme::{InheritableThemeTextColor, ThemeBackgroundColor, The
 use bevy::feathers::tokens;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use simulation::{Battle, Unit};
+use simulation::{Battle, BattleUnit};
 
 /// The stats of the hovered unit in a popup next to the cursor, and of the selected unit in a panel
-/// in the lower left corner. A unit that is both hovered and selected is shown in both.
+/// in the lower left corner. A unit that is both hovered and selected is shown in both. Both show the
+/// unit's stats as its status effects change them, and list its active status effects.
 ///
 /// Other features add buttons for the selected unit below its panel, see [SelectedUnitActions].
 pub(super) struct UnitStatPopupsPlugin;
@@ -58,6 +63,8 @@ struct CardTexts {
     kind: String,
     stats: String,
     attacks: String,
+    /// Empty if the unit has no status effects.
+    status_effects: String,
 }
 
 /// What describing units needs.
@@ -67,15 +74,19 @@ struct UnitTexts<'w> {
     races: Res<'w, UnitRaceManifest>,
     weapons: Res<'w, WeaponManifest>,
     skills: Res<'w, SkillManifest>,
+    status_effects: Res<'w, StatusEffectManifest>,
 }
 
 impl UnitTexts<'_> {
-    fn card(&self, unit: &Unit) -> CardTexts {
+    fn card(&self, battle_unit: &BattleUnit) -> CardTexts {
+        let unit = &battle_unit.unit;
         CardTexts {
             name: unit.name.clone(),
             kind: describe_kind(unit, &self.classes.definitions, &self.races.definitions),
-            stats: describe_battle_stats(unit),
+            stats: describe_battle_stats(battle_unit),
             attacks: describe_attacks(unit, &self.weapons.definitions, &self.skills.definitions),
+            status_effects: describe_status_effects(battle_unit, &self.status_effects.definitions)
+                .unwrap_or_default(),
         }
     }
 }
@@ -84,11 +95,11 @@ impl UnitTexts<'_> {
 fn marked_unit<'a, T: Component>(
     units: &Query<(Entity, &UnitEntity), With<T>>,
     battle: &'a Battle,
-) -> Option<(Entity, &'a Unit)> {
+) -> Option<(Entity, &'a BattleUnit)> {
     let (entity, unit) = units.iter().next()?;
     battle
         .unit(unit.unit)
-        .map(|battle_unit| (entity, &battle_unit.unit))
+        .map(|battle_unit| (entity, battle_unit))
 }
 
 /// Shows the popup of the hovered unit, rebuilt when another unit is hovered or the battle changes.
@@ -219,14 +230,21 @@ fn hover_popup(texts: &CardTexts, position: Vec2) -> impl Scene {
     }
 }
 
-/// A unit's name and what it is on top, its stats next to its weapon and skills below.
+/// A unit's name and what it is on top, its stats next to its weapon and skills below, then its status
+/// effects, if it has any.
 fn card(texts: &CardTexts) -> impl Scene {
     let CardTexts {
         name,
         kind,
         stats,
         attacks,
+        status_effects,
     } = texts;
+    let status_effects_display = if status_effects.is_empty() {
+        Display::None
+    } else {
+        Display::Flex
+    };
 
     bsn! {
         Node {
@@ -259,6 +277,17 @@ fn card(texts: &CardTexts) -> impl Scene {
                 @card_text(stats, fonts::REGULAR, FontWeight::NORMAL, tokens::TEXT_MAIN)
                 --
                 @card_text(attacks, fonts::REGULAR, FontWeight::NORMAL, tokens::TEXT_MAIN)
+            ]
+            --
+            Node {
+                display: status_effects_display,
+            }
+            Pickable {
+                should_block_lower: false,
+                is_hoverable: false,
+            }
+            Children [
+                @card_text(status_effects, fonts::REGULAR, FontWeight::NORMAL, tokens::TEXT_MAIN)
             ]
         ]
     }

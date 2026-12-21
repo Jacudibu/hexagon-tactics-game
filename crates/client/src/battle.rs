@@ -3,6 +3,7 @@ mod damage_numbers;
 mod move_action;
 mod move_animation;
 mod placement_ui;
+mod status_effect_markers;
 #[cfg(test)]
 mod test_support;
 mod turn_order_bar;
@@ -18,17 +19,19 @@ use crate::battle::damage_numbers::DamageNumbersPlugin;
 use crate::battle::move_action::MoveActionPlugin;
 use crate::battle::move_animation::MoveAnimationPlugin;
 use crate::battle::placement_ui::PlacementUiPlugin;
+use crate::battle::status_effect_markers::StatusEffectMarkersPlugin;
 use crate::battle::turn_order_bar::TurnOrderBarPlugin;
 use crate::battle::turn_ui::TurnUiPlugin;
 use crate::battle::unit_actions::{AttackMode, SelectedUnitAction, UnitActionsPlugin};
 use crate::battle::unit_selection::UnitSelectionPlugin;
 use crate::battle::unit_sprites::UnitSpritesPlugin;
 use crate::battle::unit_stat_popups::UnitStatPopupsPlugin;
-use crate::data::{MonsterManifest, SkillManifest};
+use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{
-    Battle, BattlePhase, BattleUnitId, GameMap, Hex, Id, Run, Skill, SkillHit, TeamOwner, Turn,
+    AppliedStatusEffect, Battle, BattlePhase, BattleUnitId, GameMap, Hex, Id, Run, Skill,
+    SkillDefinitions, SkillHit, TeamOwner, Turn,
 };
 use std::path::PathBuf;
 
@@ -45,8 +48,9 @@ use std::path::PathBuf;
 /// 7. [MoveUnitCommand] moves the active unit and spends the action points it costs, answered by
 ///    [UnitMoved]. The player chooses where in move mode, see [SelectedUnitAction].
 /// 8. [UseSkillCommand] has the active unit use one of its skills on a tile, spending its AP cost,
-///    answered by [SkillUsed] with the damage dealt. The player chooses the skill and the target in the
-///    skill's attack mode, see [SelectedUnitAction].
+///    answered by [SkillUsed] with the damage dealt and the status effects applied. The player chooses the
+///    skill and the target in the skill's attack mode, see [SelectedUnitAction]; skills on the caster
+///    only, such as Aim, are used on the unit's own tile.
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
@@ -66,6 +70,7 @@ impl Plugin for BattlePlugin {
         app.add_plugins(MoveAnimationPlugin);
         app.add_plugins(AttackActionPlugin);
         app.add_plugins(DamageNumbersPlugin);
+        app.add_plugins(StatusEffectMarkersPlugin);
     }
 }
 
@@ -253,7 +258,8 @@ pub struct UseSkillCommand {
 }
 
 /// Sent after a [UseSkillCommand] had `unit` use `skill` on the tile at `target`, spending
-/// `action_points`. `hits` tells the damage dealt to every unit hit and whether it died.
+/// `action_points`. `hits` tells the damage dealt to every unit hit and whether it died,
+/// `status_effects` the status effects applied.
 #[derive(Message, Clone)]
 pub struct SkillUsed {
     #[cfg_attr(
@@ -277,6 +283,11 @@ pub struct SkillUsed {
     )]
     pub action_points: u32,
     pub hits: Vec<SkillHit>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub status_effects: Vec<AppliedStatusEffect>,
 }
 
 fn start_battle_command_listener(
@@ -428,14 +439,19 @@ fn use_skill_command_listener(
     mut battle: ResMut<Battle>,
     map: Res<GameMap>,
     skills: Res<SkillManifest>,
+    status_effects: Res<StatusEffectManifest>,
     mut used: MessageWriter<SkillUsed>,
 ) {
+    let definitions = SkillDefinitions {
+        skills: &skills.definitions,
+        status_effects: &status_effects.definitions,
+    };
     for command in messages.read() {
         match battle.use_skill(
             &map,
             command.unit,
             command.skill,
-            &skills.definitions,
+            definitions,
             command.target,
         ) {
             Ok(skill_use) => {
@@ -445,6 +461,7 @@ fn use_skill_command_listener(
                     target: skill_use.target,
                     action_points: skill_use.action_points,
                     hits: skill_use.hits,
+                    status_effects: skill_use.status_effects,
                 });
             }
             Err(error) => warn!(

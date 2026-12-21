@@ -11,6 +11,7 @@ mod fluid;
 mod manifests;
 mod monster;
 mod skill;
+mod status_effect;
 mod tile_surface;
 mod unit_class;
 mod unit_race;
@@ -23,6 +24,7 @@ pub use fluid::{FluidDataManifest, FluidVisuals};
 pub use manifests::{AllDataManifests, UnitDataManifests};
 pub use monster::MonsterManifest;
 pub use skill::SkillManifest;
+pub use status_effect::StatusEffectManifest;
 pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceVisuals};
 pub use unit_class::UnitClassManifest;
 pub use unit_race::UnitRaceManifest;
@@ -35,6 +37,7 @@ impl Plugin for DataPlugin {
         app.init_state::<SimpleAssetState>();
         app.add_plugins(ManifestPlugin::<SimpleAssetState>::default());
         app.register_manifest::<SkillManifest>("data/skills.ron");
+        app.register_manifest::<StatusEffectManifest>("data/status_effects.ron");
         app.register_manifest::<WeaponManifest>("data/weapons.ron");
         app.register_manifest::<UnitClassManifest>("data/classes.ron");
         app.register_manifest::<UnitRaceManifest>("data/races.ron");
@@ -66,7 +69,8 @@ mod tests {
     }
 
     use super::{
-        MonsterManifest, SkillManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
+        MonsterManifest, SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest,
+        WeaponManifest,
     };
     use leafwing_manifest::manifest::Manifest;
     use simulation::{Id, Unit, UnitKind};
@@ -98,6 +102,7 @@ mod tests {
 
     struct UnitData {
         skills: SkillManifest,
+        status_effects: StatusEffectManifest,
         weapons: WeaponManifest,
         classes: UnitClassManifest,
         races: UnitRaceManifest,
@@ -107,6 +112,7 @@ mod tests {
     fn load_unit_data() -> UnitData {
         UnitData {
             skills: load("skills.ron"),
+            status_effects: load("status_effects.ron"),
             weapons: load("weapons.ron"),
             classes: load("classes.ron"),
             races: load("races.ron"),
@@ -170,6 +176,15 @@ mod tests {
                 assert!(skill_exists(*skill), "{}", monster.name);
             }
         }
+        for (_, skill) in data.skills.definitions.iter() {
+            for (status_effect, _) in skill.applied_status_effects() {
+                assert!(
+                    data.status_effects.definitions.get(status_effect).is_some(),
+                    "{}",
+                    skill.name
+                );
+            }
+        }
     }
 
     /// Panics unless the living and the dead sprite of `visuals` are files in the assets folder.
@@ -211,12 +226,82 @@ mod tests {
     }
 
     #[test]
-    fn archer_has_bow_and_ranged_attack() {
+    fn archer_has_bow_ranged_attack_and_aim() {
         let data = load_unit_data();
         let archer = humanoid(&data, "Archer");
 
         assert_eq!(Id::from_name("Bow"), weapon_of(&archer));
-        assert_eq!(skills(&["Ranged Attack"]), archer.skills);
+        assert_eq!(skills(&["Ranged Attack", "Aim"]), archer.skills);
+    }
+
+    #[test]
+    fn rogue_has_sword_melee_attack_and_killer_instinct() {
+        let data = load_unit_data();
+        let rogue = humanoid(&data, "Rogue");
+
+        assert_eq!(Id::from_name("Sword"), weapon_of(&rogue));
+        assert_eq!(skills(&["Melee Attack", "Killer Instinct"]), rogue.skills);
+    }
+
+    #[test]
+    fn aim_and_killer_instinct_are_self_buffs_for_2_ap() {
+        use simulation::{SkillEffect, TargetShape};
+        let data = load_unit_data();
+
+        for (name, duration) in [("Aim", None), ("Killer Instinct", Some(2))] {
+            let skill = data.skills.definitions.get(Id::from_name(name)).unwrap();
+            assert_eq!(2, skill.ap_cost, "{name}");
+            assert_eq!(TargetShape::Tile, skill.target_shape, "{name}");
+            assert_eq!((0, 0), (skill.min_range, skill.max_range), "{name}");
+            assert!(skill.can_target_self, "{name}");
+            assert!(
+                !skill.can_target_allies && !skill.can_target_enemies,
+                "{name}"
+            );
+            assert_eq!(
+                vec![SkillEffect::ApplyStatusEffect {
+                    status_effect: Id::from_name(name),
+                    duration
+                }],
+                skill.effects,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn aim_and_killer_instinct_have_the_issues_modifiers_and_conditions() {
+        use simulation::{BaseStats, Condition};
+        let data = load_unit_data();
+        let effect = |name| {
+            data.status_effects
+                .definitions
+                .get(Id::from_name(name))
+                .unwrap()
+        };
+
+        let aim = effect("Aim");
+        assert_eq!(150, aim.modifiers.damage_percent);
+        assert_eq!(1, aim.charges);
+        assert_eq!(vec![Condition::DealingDamage], aim.consumed_by);
+        assert_eq!(
+            vec![Condition::Move, Condition::TakingDamage],
+            aim.broken_by
+        );
+
+        let killer_instinct = effect("Killer Instinct");
+        assert_eq!(
+            BaseStats {
+                strength: 20,
+                speed: 20,
+                ..BaseStats::default()
+            },
+            killer_instinct.modifiers.percent
+        );
+        assert_eq!(BaseStats::default(), killer_instinct.modifiers.flat);
+        assert_eq!(0, killer_instinct.modifiers.damage_percent);
+        assert_eq!(1, killer_instinct.charges);
+        assert!(killer_instinct.consumed_by.is_empty() && killer_instinct.broken_by.is_empty());
     }
 
     #[test]
@@ -253,8 +338,12 @@ mod tests {
             assert!(attack.can_target_enemies);
             assert!(!attack.can_target_allies && !attack.can_target_self);
         }
-        for (_, skill) in data.skills.definitions.iter() {
-            assert_eq!(100, skill.damage_percent, "{}", skill.name);
+        for name in ["Melee Attack", "Ranged Attack", "Fireball"] {
+            assert_eq!(
+                vec![simulation::SkillEffect::Damage { percent: 100 }],
+                skill(name).effects,
+                "{name}"
+            );
         }
     }
 }

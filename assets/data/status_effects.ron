@@ -1,0 +1,21 @@
+/* @[RawStatusEffectManifest] */
+(
+    items: [
+        (
+            name: "Aim",
+            description: "The next attack deals more damage. Moving or taking damage breaks the aim.",
+            modifiers: (damage_percent: 150),
+            charges: 1,
+            consumed_by: [DealingDamage],
+            broken_by: [Move, TakingDamage],
+        ),
+        (
+            name: "Killer Instinct",
+            description: "Quicker and stronger for a while.",
+            modifiers: (percent: (health: 0, mana: 0, movement: 0, jump: 0, strength: 20, speed: 20)),
+            charges: 1,
+            consumed_by: [],
+            broken_by: [],
+        ),
+    ]
+)

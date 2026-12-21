@@ -7,6 +7,8 @@ pub struct Unit {
     pub level: u8,
     pub experience: u8,
     pub current_health: u32,
+    /// The unit's own stats. In battle, status effects change them: rules there read
+    /// [BattleUnit::stats](crate::BattleUnit::stats) instead.
     pub stats: UnitStats,
     /// The base attack of the unit's weapon, or of the monster itself.
     pub base_attack: u32,
