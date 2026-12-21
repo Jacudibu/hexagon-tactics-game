@@ -580,6 +580,7 @@ mod tests {
             description: String::new(),
             base_stats: stats(4),
             growth: StatGrowth::default(),
+            threat: crate::Threat::default(),
             base_attack: 3,
             skills: Vec::new(),
         };

@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 /// How much experience a level takes. Experience beyond it carries over to the next level.
 pub const EXPERIENCE_PER_LEVEL: u32 = 100;
 
-/// How much experience every squad unit gains from a won battle, whether it survived or not.
-pub const EXPERIENCE_PER_VICTORY: u32 = 120;
+/// How much experience every squad unit gains from a won battle per point of threat of the defeated enemies,
+/// whether it survived or not. See [crate::Threat].
+pub const EXPERIENCE_PER_THREAT: u32 = 5;
 
 /// How much a unit's stats grow with each level: every stat by a random amount between its value in
 /// `min` and its value in `max`, both included.
@@ -106,18 +107,24 @@ impl Unit {
         let per_level = u64::from(EXPERIENCE_PER_LEVEL);
         while total >= per_level {
             total -= per_level;
-            let stat_increases = growth.roll(random);
-            self.level = self.level.saturating_add(1);
-            self.raise_stats(stat_increases);
-            gain.level_ups.push(LevelUp {
-                level: self.level,
-                stat_increases,
-            });
+            gain.level_ups.push(self.level_up(growth, random));
         }
         // Less than one level is left.
         self.experience = total as u32;
 
         gain
+    }
+
+    /// Raises the unit's level by one, and every stat by a value rolled from `growth`, see [StatGrowth::roll].
+    /// Its experience stays as it is. A higher maximum health raises the current health by as much.
+    pub fn level_up(&mut self, growth: StatGrowth, random: &mut impl Random) -> LevelUp {
+        let stat_increases = growth.roll(random);
+        self.level = self.level.saturating_add(1);
+        self.raise_stats(stat_increases);
+        LevelUp {
+            level: self.level,
+            stat_increases,
+        }
     }
 
     fn raise_stats(&mut self, increases: BaseStats) {
@@ -186,6 +193,7 @@ mod tests {
             base_attack: 1,
             skills: Vec::new(),
             growth: StatGrowth::default(),
+            threat: crate::Threat::default(),
         };
         Unit::new_monster(Id::from_name("Slime"), &slime)
     }

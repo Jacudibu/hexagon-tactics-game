@@ -279,6 +279,7 @@ mod tests {
             base_attack: 1,
             skills: Vec::new(),
             growth: StatGrowth::default(),
+            threat: crate::Threat::default(),
         };
         let mut unit = Unit::new_monster(Id::from_name("Slime"), &monster);
         unit.stats.speed = speed;

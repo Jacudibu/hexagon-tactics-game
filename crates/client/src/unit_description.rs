@@ -267,6 +267,7 @@ mod tests {
                 description: String::new(),
                 base_stats: stats(1, 1),
                 growth: StatGrowth::default(),
+                threat: simulation::Threat::default(),
                 base_attack: 1,
                 skills: vec![Id::from_name("Melee Attack")],
             },
@@ -333,18 +334,38 @@ mod tests {
     /// The squad unit `unit` in a started battle, which knows [haste], with a slime far away.
     fn battle_with(unit: Unit) -> Battle {
         let mut map = battle_map();
-        // Room for the most enemies a battle starts with.
+        // The one slime stands on one of these.
         let enemy_tiles = vec![Hex::new(0, 3), Hex::new(1, 2), Hex::new(-1, 3)];
         map.spawn_positions = vec![SpawnTiles::new(vec![Hex::new(0, 0)], enemy_tiles).unwrap()];
+        let slime = Id::from_name("Slime");
         let monsters = Definitions::from_iter([(
-            simulation::ENEMY_MONSTER,
+            slime,
             Monster {
                 name: "Slime".to_string(),
                 description: String::new(),
                 base_stats: stats(1, 1),
                 growth: StatGrowth::default(),
+                threat: simulation::Threat {
+                    base: 1,
+                    per_level: 0,
+                },
                 base_attack: 1,
                 skills: Vec::new(),
+            },
+        )]);
+        let encounters = Definitions::from_iter([(
+            Id::from_name("Slime"),
+            simulation::Encounter {
+                name: "Slime".to_string(),
+                description: String::new(),
+                min_budget: 0,
+                max_budget: None,
+                max_level_spread: 0,
+                enemies: vec![simulation::EncounterEnemy {
+                    monster: slime,
+                    min_count: 1,
+                    max_count: 1,
+                }],
             },
         )]);
         let mut unit = unit;
@@ -352,7 +373,11 @@ mod tests {
         let mut battle = Battle::start(
             &map,
             &[unit],
-            &monsters,
+            simulation::FIRST_BATTLE_THREAT_BUDGET,
+            simulation::EnemyDefinitions {
+                encounters: &encounters,
+                monsters: &monsters,
+            },
             &mut simulation::SeededRandom::from_seed(1),
         )
         .unwrap();

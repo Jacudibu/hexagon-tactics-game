@@ -481,7 +481,7 @@ mod tests {
         with_transparent_margin,
     };
     use crate::battle::test_support::{
-        MELEE_ATTACK, battle_app, enemy_positions, first_squad_unit, place_squad,
+        MELEE_ATTACK, SLIME, battle_app, enemy_positions, first_squad_unit, place_squad,
     };
     use crate::battle::{BattleSystems, PlaceUnitCommand, StartTurnsCommand, UseSkillCommand};
     use crate::data::{MonsterManifest, SpriteVisuals, UnitClassManifest, UnitVisuals};
@@ -489,7 +489,7 @@ mod tests {
     use bevy::asset::RenderAssetUsages;
     use bevy::prelude::*;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    use simulation::{Battle, ENEMY_MONSTER, Hex, Id, TeamId};
+    use simulation::{Battle, Hex, Id, TeamId};
     use std::collections::HashMap;
 
     fn sprite(materials: &mut Assets<SpriteMaterial>) -> SpriteVisuals {
@@ -525,7 +525,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<MonsterManifest>()
             .visuals
-            .insert(ENEMY_MONSTER, visuals());
+            .insert(SLIME, visuals());
         app.add_systems(
             Update,
             sync_unit_entities.in_set(BattleSystems::UnitEntities),
@@ -640,7 +640,7 @@ mod tests {
         app.update();
         app.update();
 
-        let dead_material = app.world().resource::<MonsterManifest>().visuals[&ENEMY_MONSTER]
+        let dead_material = app.world().resource::<MonsterManifest>().visuals[&SLIME]
             .dead
             .materials
             .get(Outline::None)

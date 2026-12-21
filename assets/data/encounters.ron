@@ -1,0 +1,15 @@
+/* @[RawEncounterManifest] */
+(
+    items: [
+        (
+            name: "Slime pack",
+            description: "A few slimes wobbling together.",
+            min_budget: 0,
+            max_budget: None,
+            max_level_spread: 2,
+            enemies: [
+                (monster: "Slime", min_count: 1, max_count: 5),
+            ],
+        ),
+    ]
+)

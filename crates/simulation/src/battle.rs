@@ -6,7 +6,8 @@ mod timeline;
 
 use crate::pathfinding::{FindPathParams, Occupant, Occupants, find_path, reachable_tiles};
 use crate::{
-    Condition, Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit,
+    Condition, EncounterError, EnemyDefinitions, GameMap, Random, SpawnSide, SpawnTiles, TeamId,
+    Unit, generate_enemies,
 };
 pub use ai::AiCommand;
 use hexx::Hex;
@@ -20,15 +21,6 @@ pub use timeline::{
     TurnError,
 };
 use timeline::{NotEnoughActionPoints, Timeline};
-
-/// The monster every enemy is, for now.
-pub const ENEMY_MONSTER: Id<Monster> = Id::from_name("Slime");
-
-/// The fewest enemies a battle starts with, for now.
-pub const MIN_ENEMIES: u32 = 1;
-
-/// The most enemies a battle starts with, for now.
-pub const MAX_ENEMIES: u32 = 3;
 
 /// Identifies a unit within one [Battle].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -44,6 +36,8 @@ pub struct BattleUnit {
     pub team: TeamId,
     /// At most one of each status effect. They end with the battle.
     status_effects: Vec<ActiveStatusEffect>,
+    /// What an enemy cost from the battle's threat budget, see [crate::Threat]. 0 for squad units.
+    threat: u32,
 }
 
 impl BattleUnit {
@@ -52,6 +46,7 @@ impl BattleUnit {
             unit,
             team,
             status_effects: Vec::new(),
+            threat: 0,
         }
     }
 }
@@ -108,12 +103,14 @@ pub struct Battle {
 impl Battle {
     /// Starts a battle on `map` with the `squad`, none of whose units are placed yet.
     ///
-    /// Picks a random set of the map's spawn positions, and places [MIN_ENEMIES] to [MAX_ENEMIES]
-    /// [ENEMY_MONSTER]s on random enemy spawn positions of that set.
+    /// Picks a random set of the map's spawn positions, generates enemies for `threat_budget`, no more
+    /// than the set has enemy spawn positions (see [generate_enemies]), and places them on random enemy
+    /// spawn positions of that set.
     pub fn start(
         map: &GameMap,
         squad: &[Unit],
-        monsters: &Definitions<Monster>,
+        threat_budget: u32,
+        enemies: EnemyDefinitions,
         random: &mut impl Random,
     ) -> Result<Self, BattleStartError> {
         let spawn_tiles = random
@@ -128,17 +125,8 @@ impl Battle {
             });
         }
 
-        let enemy_count = random.between(MIN_ENEMIES, MAX_ENEMIES) as usize;
-        if spawn_tiles.enemy().len() < enemy_count {
-            return Err(BattleStartError::TooFewEnemySpawnPositions {
-                needed: enemy_count,
-                available: spawn_tiles.enemy().len(),
-            });
-        }
-
-        let monster = monsters
-            .get(ENEMY_MONSTER)
-            .ok_or(BattleStartError::UnknownMonster(ENEMY_MONSTER))?;
+        let enemies = generate_enemies(threat_budget, spawn_tiles.enemy().len(), enemies, random)
+            .map_err(BattleStartError::Enemies)?;
 
         let mut battle = Self {
             spawn_tiles,
@@ -149,11 +137,12 @@ impl Battle {
         };
 
         let mut free_enemy_positions = battle.spawn_tiles.enemy().to_vec();
-        for _ in 0..enemy_count {
-            // There are enough positions, as checked above.
+        for enemy in enemies {
+            // There are no more enemies than positions, see generate_enemies.
             let index = random.below(free_enemy_positions.len() as u32) as usize;
             let hex = free_enemy_positions.swap_remove(index);
-            let id = battle.add_unit(Unit::new_monster(ENEMY_MONSTER, monster), TeamId::Enemy);
+            let id = battle.add_unit(enemy.unit, TeamId::Enemy);
+            battle.units[id.0].threat = enemy.threat;
             battle.placements.push(Placement { unit: id, hex });
         }
 
@@ -167,6 +156,16 @@ impl Battle {
     fn add_unit(&mut self, unit: Unit, team: TeamId) -> BattleUnitId {
         self.units.push(BattleUnit::new(unit, team));
         BattleUnitId(self.units.len() - 1)
+    }
+
+    /// What the dead enemies cost from the battle's threat budget together, see [crate::Threat].
+    #[must_use]
+    pub fn defeated_threat(&self) -> u32 {
+        self.units
+            .iter()
+            .filter(|unit| unit.team == TeamId::Enemy && !unit.is_alive())
+            .map(|unit| unit.threat)
+            .sum()
     }
 
     /// The set of spawn positions this battle uses.
@@ -609,10 +608,8 @@ pub enum BattleStartError {
     NoSpawnPositions,
     /// The picked set has fewer player spawn positions than the squad has units.
     TooFewPlayerSpawnPositions { needed: usize, available: usize },
-    /// The picked set has fewer enemy spawn positions than there are enemies.
-    TooFewEnemySpawnPositions { needed: usize, available: usize },
-    /// The enemies' monster is not among the monster definitions.
-    UnknownMonster(Id<Monster>),
+    /// No enemies could be generated.
+    Enemies(EncounterError),
 }
 
 impl Display for BattleStartError {
@@ -623,11 +620,7 @@ impl Display for BattleStartError {
                 f,
                 "the spawn position set has {available} player spawn positions, but the squad needs {needed}"
             ),
-            Self::TooFewEnemySpawnPositions { needed, available } => write!(
-                f,
-                "the spawn position set has {available} enemy spawn positions, but {needed} enemies need one each"
-            ),
-            Self::UnknownMonster(monster) => write!(f, "monster {monster:?} is not defined"),
+            Self::Enemies(error) => write!(f, "the enemies could not be generated: {error}"),
         }
     }
 }
@@ -709,16 +702,16 @@ impl Battle {
 mod tests {
     use super::{
         ACTION_POINTS_PER_TURN, Battle, BattleOutcome, BattlePhase, BattleStartError, BattleUnitId,
-        ENEMY_MONSTER, MAX_ENEMIES, MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError,
-        ReachableTile, SkillDefinitions, SkillError, SkillHit, SkillUse, StartTurnsError,
-        TURN_THRESHOLD, Turn, TurnError,
+        MOVEMENT_COST, MoveError, PlacementError, ReachableTile, SkillDefinitions, SkillError,
+        SkillHit, SkillUse, StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
     };
+    use crate::encounter::test_fixtures::{SLIME, TestEnemies};
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
-        BaseStats, Definitions, GameMap, Hex, HexagonalMap, Id, Monster, SeededRandom, Skill,
-        SkillEffect, SpawnSide, SpawnTiles, StatGrowth, StatusEffect, TargetShape, TeamId,
-        TileData, Unit, UnitKind, generate_unit,
+        Definitions, EncounterError, GameMap, Hex, HexagonalMap, Id, SeededRandom, Skill,
+        SkillEffect, SpawnSide, SpawnTiles, StatusEffect, TargetShape, TeamId, TileData, Unit,
+        UnitKind, generate_unit,
     };
     use pretty_assertions::assert_eq;
     use std::sync::LazyLock;
@@ -751,25 +744,13 @@ mod tests {
         )
     }
 
-    fn monsters() -> Definitions<Monster> {
-        Definitions::from_iter([(
-            ENEMY_MONSTER,
-            Monster {
-                name: "Slime".to_string(),
-                description: String::new(),
-                base_stats: BaseStats {
-                    health: 1,
-                    mana: 1,
-                    movement: 1,
-                    jump: 1,
-                    strength: 1,
-                    speed: 1,
-                },
-                base_attack: 1,
-                skills: Vec::new(),
-                growth: StatGrowth::default(),
-            },
-        )])
+    /// The threat budget the tests' battles start with.
+    const BUDGET: u32 = 10;
+
+    /// 1 to 3 level 1 slimes, see [TestEnemies::one_to_three_slimes]. Starting a battle draws the spawn
+    /// position set, the template, the number of slimes and then their positions.
+    fn enemies() -> TestEnemies {
+        TestEnemies::one_to_three_slimes()
     }
 
     fn squad(size: usize) -> Vec<Unit> {
@@ -781,14 +762,21 @@ mod tests {
     }
 
     fn start(map: &GameMap, squad_size: usize, random: &mut FixedRandom) -> Battle {
-        Battle::start(map, &squad(squad_size), &monsters(), random).unwrap()
+        Battle::start(
+            map,
+            &squad(squad_size),
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            random,
+        )
+        .unwrap()
     }
 
     /// A battle on one set with the given spawn positions and one enemy on the first enemy position.
     fn battle(player: &[(i32, i32)], enemy: &[(i32, i32)], squad_size: usize) -> Battle {
         let map = map(vec![spawn_tiles(player, enemy)]);
-        // Set 0, one enemy, on enemy position 0.
-        start(&map, squad_size, &mut FixedRandom::new([0, 0, 0]))
+        // Set 0, the template, one enemy, on enemy position 0.
+        start(&map, squad_size, &mut FixedRandom::new([0, 0, 0, 0]))
     }
 
     fn squad_ids(battle: &Battle) -> Vec<BattleUnitId> {
@@ -808,13 +796,15 @@ mod tests {
             let first = Battle::start(
                 &map,
                 &squad,
-                &monsters(),
+                BUDGET,
+                enemies().as_enemy_definitions(),
                 &mut SeededRandom::from_seed(seed),
             );
             let second = Battle::start(
                 &map,
                 &squad,
-                &monsters(),
+                BUDGET,
+                enemies().as_enemy_definitions(),
                 &mut SeededRandom::from_seed(seed),
             );
 
@@ -826,7 +816,7 @@ mod tests {
     fn battle_uses_drawn_spawn_position_set() {
         let map = map(vec![roomy_set(0), roomy_set(-2), roomy_set(2)]);
 
-        let battle = start(&map, 3, &mut FixedRandom::new([2, 0, 0]));
+        let battle = start(&map, 3, &mut FixedRandom::new([2, 0, 0, 0]));
 
         assert_eq!(&roomy_set(2), battle.spawn_tiles());
     }
@@ -834,8 +824,8 @@ mod tests {
     #[test]
     fn drawn_number_of_slimes_stand_on_drawn_enemy_spawn_positions() {
         let map = map(vec![roomy_set(0)]);
-        // Set 0, three enemies, then the remaining enemy positions at index 3, 0 and 0.
-        let battle = start(&map, 3, &mut FixedRandom::new([0, 2, 3, 0, 0]));
+        // Set 0, the template, three enemies, then the remaining enemy positions at index 3, 0 and 0.
+        let battle = start(&map, 3, &mut FixedRandom::new([0, 0, 2, 3, 0, 0]));
 
         let enemies: Vec<(BattleUnitId, Hex)> = battle
             .placed_units()
@@ -849,10 +839,7 @@ mod tests {
             positions
         );
         for (id, _) in enemies {
-            assert_eq!(
-                UnitKind::Monster(ENEMY_MONSTER),
-                battle.unit(id).unwrap().unit.kind
-            );
+            assert_eq!(UnitKind::Monster(SLIME), battle.unit(id).unwrap().unit.kind);
         }
     }
 
@@ -864,13 +851,14 @@ mod tests {
             let battle = Battle::start(
                 &map,
                 &squad(3),
-                &monsters(),
+                BUDGET,
+                enemies().as_enemy_definitions(),
                 &mut SeededRandom::from_seed(seed),
             )
             .unwrap();
             let enemies = battle.placed_units().count() as u32;
 
-            assert!((MIN_ENEMIES..=MAX_ENEMIES).contains(&enemies), "{enemies}");
+            assert!((1..=3).contains(&enemies), "{enemies}");
         }
     }
 
@@ -879,8 +867,14 @@ mod tests {
         let squad = squad(3);
         let map = map(vec![roomy_set(0)]);
 
-        let battle =
-            Battle::start(&map, &squad, &monsters(), &mut FixedRandom::new([0, 0, 0])).unwrap();
+        let battle = Battle::start(
+            &map,
+            &squad,
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0, 0]),
+        )
+        .unwrap();
 
         let unplaced: Vec<Unit> = battle
             .unplaced_squad_units()
@@ -894,8 +888,14 @@ mod tests {
         let squad = squad(3);
         let map = map(vec![roomy_set(0)]);
 
-        let battle =
-            Battle::start(&map, &squad, &monsters(), &mut FixedRandom::new([0, 0, 0])).unwrap();
+        let battle = Battle::start(
+            &map,
+            &squad,
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0, 0]),
+        )
+        .unwrap();
 
         let squad_teams: Vec<TeamId> = battle
             .unplaced_squad_units()
@@ -907,8 +907,8 @@ mod tests {
     #[test]
     fn monsters_are_on_the_enemy_team() {
         let map = map(vec![roomy_set(0)]);
-        // Set 0, three enemies.
-        let battle = start(&map, 3, &mut FixedRandom::new([0, 2, 0, 0, 0]));
+        // Set 0, the template, three enemies.
+        let battle = start(&map, 3, &mut FixedRandom::new([0, 0, 2, 0, 0, 0]));
 
         let monsters: Vec<TeamId> = battle
             .units()
@@ -935,8 +935,9 @@ mod tests {
         let result = Battle::start(
             &map(Vec::new()),
             &squad(3),
-            &monsters(),
-            &mut FixedRandom::new([0, 0, 0]),
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0, 0]),
         );
 
         assert_eq!(Err(BattleStartError::NoSpawnPositions), result);
@@ -949,8 +950,9 @@ mod tests {
         let result = Battle::start(
             &map,
             &squad(3),
-            &monsters(),
-            &mut FixedRandom::new([0, 0, 0]),
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0, 0]),
         );
 
         assert_eq!(
@@ -963,25 +965,45 @@ mod tests {
     }
 
     #[test]
-    fn too_few_enemy_spawn_positions_for_the_enemies_is_an_error() {
+    fn there_are_never_more_enemies_than_enemy_spawn_positions() {
         let map = map(vec![spawn_tiles(
             &[(0, 0), (1, 0), (2, 0)],
             &[(0, 2), (1, 2)],
         )]);
 
-        // Set 0, three enemies.
+        for seed in 0..50 {
+            let battle = Battle::start(
+                &map,
+                &squad(3),
+                BUDGET,
+                enemies().as_enemy_definitions(),
+                &mut SeededRandom::from_seed(seed),
+            )
+            .unwrap();
+
+            assert!(battle.placed_units().count() <= 2);
+        }
+    }
+
+    #[test]
+    fn enemies_that_do_not_fit_the_enemy_spawn_positions_are_an_error() {
+        let map = map(vec![spawn_tiles(&[(0, 0), (1, 0), (2, 0)], &[])]);
+
         let result = Battle::start(
             &map,
             &squad(3),
-            &monsters(),
-            &mut FixedRandom::new([0, 2, 0, 0, 0]),
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0]),
         );
 
         assert_eq!(
-            Err(BattleStartError::TooFewEnemySpawnPositions {
-                needed: 3,
-                available: 2
-            }),
+            Err(BattleStartError::Enemies(
+                EncounterError::NoFittingEncounter {
+                    budget: BUDGET,
+                    max_enemies: 0
+                }
+            )),
             result
         );
     }
@@ -993,8 +1015,9 @@ mod tests {
         let result = Battle::start(
             &map,
             &squad(3),
-            &monsters(),
-            &mut FixedRandom::new([0, 0, 0]),
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0, 0]),
         );
 
         assert_eq!(
@@ -1007,17 +1030,51 @@ mod tests {
     }
 
     #[test]
-    fn unknown_enemy_monster_is_an_error() {
+    fn enemies_cost_no_more_than_the_threat_budget_and_count_when_defeated() {
         let map = map(vec![roomy_set(0)]);
+        let enemies = TestEnemies::slime_pack();
 
-        let result = Battle::start(
-            &map,
-            &squad(3),
-            &Definitions::default(),
-            &mut FixedRandom::new([0, 0, 0]),
-        );
+        for seed in 0..50 {
+            let mut battle = Battle::start(
+                &map,
+                &squad(3),
+                BUDGET,
+                enemies.as_enemy_definitions(),
+                &mut SeededRandom::from_seed(seed),
+            )
+            .unwrap();
+            let enemy_ids: Vec<BattleUnitId> = battle
+                .units()
+                .filter(|(_, unit)| unit.team == TeamId::Enemy)
+                .map(|(id, _)| id)
+                .collect();
+            let threat = |battle: &Battle, id| {
+                let unit = &battle.unit(id).unwrap().unit;
+                enemies.monsters.get(SLIME).unwrap().threat.cost(unit.level)
+            };
+            let total: u32 = enemy_ids.iter().map(|id| threat(&battle, *id)).sum();
+            assert!(total <= BUDGET, "{total}");
+            assert_eq!(0, battle.defeated_threat());
 
-        assert_eq!(Err(BattleStartError::UnknownMonster(ENEMY_MONSTER)), result);
+            let first = enemy_ids[0];
+            battle.unit_mut(first).unit.current_health = 0;
+            assert_eq!(threat(&battle, first), battle.defeated_threat());
+
+            for id in &enemy_ids {
+                battle.unit_mut(*id).unit.current_health = 0;
+            }
+            assert_eq!(total, battle.defeated_threat());
+        }
+    }
+
+    #[test]
+    fn dead_squad_units_add_no_threat() {
+        let mut battle = battle(&[(0, 0)], &[(0, 2)], 1);
+        let unit = squad_ids(&battle)[0];
+
+        battle.unit_mut(unit).unit.current_health = 0;
+
+        assert_eq!(0, battle.defeated_threat());
     }
 
     #[test]
@@ -1245,8 +1302,9 @@ mod tests {
         let mut battle = Battle::start(
             &map,
             &[unit.clone(), unit],
-            &monsters(),
-            &mut FixedRandom::new([0, 0, 0]),
+            BUDGET,
+            enemies().as_enemy_definitions(),
+            &mut FixedRandom::new([0, 0, 0, 0]),
         )
         .unwrap();
         let units = squad_ids(&battle);
@@ -1351,7 +1409,7 @@ mod tests {
         enemy: &[(i32, i32)],
     ) -> (Battle, BattleUnitId) {
         map.spawn_positions = vec![spawn_tiles(player, enemy)];
-        let mut battle = start(map, player.len(), &mut FixedRandom::new([0, 0, 0]));
+        let mut battle = start(map, player.len(), &mut FixedRandom::new([0, 0, 0, 0]));
         for unit in &mut battle.units {
             unit.unit.stats.movement = 3;
             unit.unit.stats.jump = 1;
@@ -1402,7 +1460,7 @@ mod tests {
     #[test]
     fn units_cannot_move_while_placing() {
         let map = map(vec![spawn_tiles(&[(0, 0)], &[(0, 4)])]);
-        let mut battle = start(&map, 1, &mut FixedRandom::new([0, 0, 0]));
+        let mut battle = start(&map, 1, &mut FixedRandom::new([0, 0, 0, 0]));
         let unit = squad_ids(&battle)[0];
         battle.place(unit, Hex::new(0, 0)).unwrap();
 
@@ -1856,7 +1914,7 @@ mod tests {
     #[test]
     fn skills_cannot_be_used_while_placing() {
         let map = map(vec![spawn_tiles(&[(0, 0)], &[(0, 1)])]);
-        let mut battle = start(&map, 1, &mut FixedRandom::new([0, 0, 0]));
+        let mut battle = start(&map, 1, &mut FixedRandom::new([0, 0, 0, 0]));
         let unit = squad_ids(&battle)[0];
         battle.place(unit, Hex::new(0, 0)).unwrap();
         battle.units[unit.0].unit.skills = vec![MELEE];

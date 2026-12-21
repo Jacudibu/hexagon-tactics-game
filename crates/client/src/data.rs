@@ -7,6 +7,7 @@ use bevy::app::App;
 use bevy::prelude::{AppExtStates, Plugin};
 use leafwing_manifest::plugin::{ManifestPlugin, RegisterManifest};
 
+mod encounter;
 mod fluid;
 mod manifests;
 mod monster;
@@ -20,6 +21,7 @@ mod weapon;
 
 use leafwing_manifest::asset_state::SimpleAssetState;
 
+pub use encounter::EncounterManifest;
 pub use fluid::{FluidDataManifest, FluidVisuals};
 pub use manifests::{AllDataManifests, UnitDataManifests};
 pub use monster::MonsterManifest;
@@ -42,6 +44,7 @@ impl Plugin for DataPlugin {
         app.register_manifest::<UnitClassManifest>("data/classes.ron");
         app.register_manifest::<UnitRaceManifest>("data/races.ron");
         app.register_manifest::<MonsterManifest>("data/monsters.ron");
+        app.register_manifest::<EncounterManifest>("data/encounters.ron");
         app.register_manifest::<TileSurfaceDataManifest>("data/tile_surfaces.ron");
         app.register_manifest::<FluidDataManifest>("data/fluids.ron");
     }
@@ -69,8 +72,8 @@ mod tests {
     }
 
     use super::{
-        MonsterManifest, SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest,
-        WeaponManifest,
+        EncounterManifest, MonsterManifest, SkillManifest, StatusEffectManifest, UnitClassManifest,
+        UnitRaceManifest, WeaponManifest,
     };
     use leafwing_manifest::manifest::Manifest;
     use simulation::{Id, Unit, UnitKind};
@@ -148,6 +151,50 @@ mod tests {
     #[test]
     fn unit_data_files_load() {
         load_unit_data();
+    }
+
+    #[test]
+    fn encounters_name_existing_monsters_and_ask_for_at_least_one_enemy() {
+        let data = load_unit_data();
+        let encounters: EncounterManifest = load("encounters.ron");
+
+        assert!(encounters.definitions.iter().next().is_some());
+        for (_, encounter) in encounters.definitions.iter() {
+            let name = &encounter.name;
+            let mut min_total = 0;
+            for enemy in &encounter.enemies {
+                assert!(
+                    data.monsters.definitions.get(enemy.monster).is_some(),
+                    "{name}"
+                );
+                assert!(enemy.min_count <= enemy.max_count, "{name}");
+                min_total += enemy.min_count;
+            }
+            assert!(min_total >= 1, "{name}");
+            if let Some(max_budget) = encounter.max_budget {
+                assert!(encounter.min_budget <= max_budget, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn slime_pack_is_1_to_5_slimes_with_a_level_spread_of_2_for_any_budget() {
+        let encounters: EncounterManifest = load("encounters.ron");
+        let pack = encounters
+            .definitions
+            .get(Id::from_name("Slime pack"))
+            .unwrap();
+
+        assert_eq!((0, None), (pack.min_budget, pack.max_budget));
+        assert_eq!(2, pack.max_level_spread);
+        assert_eq!(
+            vec![simulation::EncounterEnemy {
+                monster: Id::from_name("Slime"),
+                min_count: 1,
+                max_count: 5
+            }],
+            pack.enemies
+        );
     }
 
     #[test]
@@ -338,6 +385,14 @@ mod tests {
 
         assert_eq!(skills(&["Melee Attack"]), slime.skills);
         assert_eq!(1, slime.base_attack);
+        let threat = data.monsters.definitions.get(slime_id).unwrap().threat;
+        assert_eq!(
+            simulation::Threat {
+                base: 3,
+                per_level: 2
+            },
+            threat
+        );
     }
 
     #[test]
