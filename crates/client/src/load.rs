@@ -1,4 +1,5 @@
 use crate::map;
+use crate::map::{PATH_LINE_COLOR, PATH_LINE_OUTLINE_COLOR};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -25,7 +26,9 @@ pub struct HighlightMaterials {
     pub range: Handle<StandardMaterial>,
     pub range_medium: Handle<StandardMaterial>,
     pub range_dark: Handle<StandardMaterial>,
-    pub path_dot: Handle<StandardMaterial>,
+    /// The line showing a path, and its outline, see [PathLine](crate::map::PathLine).
+    pub path_line: Handle<StandardMaterial>,
+    pub path_line_outline: Handle<StandardMaterial>,
     /// The [AttackShade](crate::map::AttackShade)s, from the lightest to the strongest.
     pub attack_range: Handle<StandardMaterial>,
     pub attack: Handle<StandardMaterial>,
@@ -235,11 +238,17 @@ pub fn load_materials(
             alpha_mode: AlphaMode::Blend,
             ..default()
         }),
-        path_dot: materials.add(StandardMaterial {
-            base_color: Color::Srgba(Srgba::new(0.0, 0.0, 1.0, 1.0)),
-            base_color_texture: Some(asset_server.load("textures/tile_cursor_path_dot.png")),
+        // Both sides are drawn, so the winding of the generated line doesn't matter.
+        path_line: materials.add(StandardMaterial {
+            base_color: PATH_LINE_COLOR,
             unlit: true,
-            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            ..default()
+        }),
+        path_line_outline: materials.add(StandardMaterial {
+            base_color: PATH_LINE_OUTLINE_COLOR,
+            unlit: true,
+            cull_mode: None,
             ..default()
         }),
     });

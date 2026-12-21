@@ -334,7 +334,7 @@ pub fn spawn_fluid_side(
 
 /// Height of the topmost surface of a tile: the fluid surface, if there is any fluid.
 #[must_use]
-fn surface_height(tile_data: &TileData) -> f32 {
+pub(crate) fn surface_height(tile_data: &TileData) -> f32 {
     match &tile_data.fluid {
         Some(fluid) => calculate_fluid_height(tile_data.height, fluid.height),
         None => map::calculate_tile_height(tile_data.height),

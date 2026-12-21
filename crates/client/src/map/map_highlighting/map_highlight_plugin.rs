@@ -5,7 +5,7 @@ use crate::map::map_highlighting::active_unit_highlights::{
 };
 use crate::map::map_highlighting::attack_highlights::{AttackHighlightMarker, AttackHighlights};
 use crate::map::map_highlighting::cursor_highlights::CursorHighlightMarker;
-use crate::map::map_highlighting::path_highlights::{PathHighlightMarker, PathHighlights};
+use crate::map::map_highlighting::path_line::{PathLine, on_path_line_change};
 use crate::map::map_highlighting::range_highlights::{RangeHighlightMarker, RangeHighlights};
 use crate::map::map_highlighting::spawn_highlights::{
     EnemySpawnHighlightMarker, EnemySpawnHighlights, PlayerSpawnHighlightMarker,
@@ -24,8 +24,7 @@ impl Plugin for MapHighlightPlugin {
             (
                 on_highlight_change::<RangeHighlightMarker, RangeHighlights>
                     .run_if(resource_changed_or_removed::<RangeHighlights>),
-                on_highlight_change::<PathHighlightMarker, PathHighlights>
-                    .run_if(resource_changed_or_removed::<PathHighlights>),
+                on_path_line_change.run_if(resource_changed_or_removed::<PathLine>),
                 on_highlight_change::<AttackHighlightMarker, AttackHighlights>
                     .run_if(resource_changed_or_removed::<AttackHighlights>),
                 on_highlight_change::<ActiveUnitHighlightMarker, ActiveUnitHighlights>
@@ -98,7 +97,7 @@ fn clean_up(mut commands: Commands) {
     commands.remove_resource::<RangeHighlights>();
     commands.remove_resource::<AttackHighlights>();
     commands.remove_resource::<ActiveUnitHighlights>();
-    commands.remove_resource::<PathHighlights>();
+    commands.remove_resource::<PathLine>();
     commands.remove_resource::<PlayerSpawnHighlights>();
     commands.remove_resource::<EnemySpawnHighlights>();
 }
@@ -124,7 +123,8 @@ mod tests {
             range: Handle::default(),
             range_medium: Handle::default(),
             range_dark: Handle::default(),
-            path_dot: Handle::default(),
+            path_line: Handle::default(),
+            path_line_outline: Handle::default(),
             attack_range: Handle::default(),
             attack: Handle::default(),
             attack_hovered: Handle::default(),

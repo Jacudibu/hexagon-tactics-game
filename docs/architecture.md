@@ -40,7 +40,7 @@ The rules are plain structs and functions, tested without a Bevy app.
 - `data/`: reads the files in `assets/data/` with leafwing_manifest. Each manifest splits into definitions for the simulation and visuals for the client.
 - `squad_selection/`: the squad selection and reward screen.
 - `battle/`: everything on the battle screen.
-- `map/map_highlighting/`: tile highlights. A system inserts a highlight resource, such as `RangeHighlights`, and the plugin turns it into highlight entities.
+- `map/map_highlighting/`: tile highlights. A system inserts a highlight resource, such as `RangeHighlights`, and the plugin turns it into highlight entities. `PathLine` is the exception: it is shown as one generated line mesh (`path_line.rs`), whose geometry is a pure function tested without rendering.
 - `tile_material.rs` and `sprite_material.rs`: the custom materials for tile outlines and sprite outlines. Their shaders are in `assets/shaders/`.
 
 ### Commands and results

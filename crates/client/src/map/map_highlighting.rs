@@ -2,7 +2,7 @@ mod active_unit_highlights;
 mod attack_highlights;
 mod cursor_highlights;
 mod map_highlight_plugin;
-mod path_highlights;
+mod path_line;
 mod range_highlights;
 mod spawn_highlights;
 
@@ -37,6 +37,6 @@ trait HighlightedTiles {
 pub use active_unit_highlights::ActiveUnitHighlights;
 pub use attack_highlights::{AttackHighlights, AttackShade};
 pub use map_highlight_plugin::MapHighlightPlugin;
-pub use path_highlights::PathHighlights;
+pub use path_line::{PATH_LINE_COLOR, PATH_LINE_OUTLINE_COLOR, PathLine};
 pub use range_highlights::{RangeHighlights, RangeShade};
 pub use spawn_highlights::{EnemySpawnHighlights, PlayerSpawnHighlights};

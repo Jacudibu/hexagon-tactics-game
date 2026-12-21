@@ -2,12 +2,12 @@ use crate::AppState;
 use crate::battle::move_animation::{UnitsMoving, no_unit_is_moving};
 use crate::battle::unit_actions::SelectedUnitAction;
 use crate::battle::{BattleSystems, MoveUnitCommand, players_turn};
-use crate::map::{CursorOnTile, OnTileClicked, PathHighlights, RangeHighlights, RangeShade};
+use crate::map::{CursorOnTile, OnTileClicked, PathLine, RangeHighlights, RangeShade};
 use bevy::prelude::*;
 use simulation::{Battle, GameMap, MOVEMENT_COST};
 
 /// Move mode, [SelectedUnitAction::Move]: the tiles the active unit can reach are highlighted, darker the
-/// more action points reaching them costs. Hovering one shows the path there, clicking it moves the unit.
+/// more action points reaching them costs. Hovering one shows the path there as a line, clicking it moves the unit.
 ///
 /// The unit stays in move mode after moving. The highlights are hidden while it walks.
 pub(super) struct MoveActionPlugin;
@@ -72,7 +72,7 @@ fn update_move_highlights(
     cursor: Option<Res<CursorOnTile>>,
     moving: UnitsMoving,
     range: Option<Res<RangeHighlights>>,
-    path: Option<Res<PathHighlights>>,
+    path: Option<Res<PathLine>>,
 ) {
     let turn = players_turn(&battle).filter(|_| !moving.any());
     let Some(turn) = turn else {
@@ -93,20 +93,19 @@ fn update_move_highlights(
 
     let wanted_path = cursor
         .and_then(|cursor| battle.plan_move(&map, turn.unit, cursor.hex).ok())
-        .map(|unit_move| PathHighlights {
-            // The unit stands on the first tile.
-            tiles: unit_move.path[1..].to_vec(),
+        .map(|unit_move| PathLine {
+            tiles: unit_move.path,
         });
     match wanted_path {
         Some(wanted) if path.as_deref() != Some(&wanted) => commands.insert_resource(wanted),
         Some(_) => {}
-        None => commands.remove_resource::<PathHighlights>(),
+        None => commands.remove_resource::<PathLine>(),
     }
 }
 
 fn remove_move_highlights(mut commands: Commands) {
     commands.remove_resource::<RangeHighlights>();
-    commands.remove_resource::<PathHighlights>();
+    commands.remove_resource::<PathLine>();
 }
 
 #[cfg(test)]
@@ -116,8 +115,9 @@ mod tests {
     use crate::battle::test_support::turns_app;
     use crate::battle::unit_actions::SelectedUnitAction;
     use crate::battle::unit_sprites::UnitEntity;
-    use crate::map::{CursorOnTile, OnTileClicked, PathHighlights, RangeHighlights, RangeShade};
+    use crate::map::{CursorOnTile, OnTileClicked, PathLine, RangeHighlights, RangeShade};
     use bevy::prelude::*;
+    use hexx::storage::HexStore;
     use simulation::{Battle, GameMap, Hex};
 
     #[test]
@@ -179,8 +179,36 @@ mod tests {
         app.insert_resource(CursorOnTile { hex: tile });
         app.update();
 
-        let path = app.world().resource::<PathHighlights>();
-        assert_eq!(Some(&tile), path.tiles.last());
+        let battle = app.world().resource::<Battle>();
+        let map = app.world().resource::<GameMap>();
+        let unit = battle.active_turn().unwrap().unit;
+        let planned = battle.plan_move(map, unit, tile).unwrap().path;
+        let path = app.world().resource::<PathLine>();
+        // From the tile the unit stands on, the same path it would walk.
+        assert_eq!(planned, path.tiles);
+        assert_eq!(battle.position(unit), path.tiles.first().copied());
+    }
+
+    #[test]
+    fn hovering_an_unreachable_tile_shows_no_line() {
+        let mut app = app();
+        let (tile, _) = reachable_tile(&app);
+        app.insert_resource(CursorOnTile { hex: tile });
+        app.update();
+
+        let battle = app.world().resource::<Battle>();
+        let map = app.world().resource::<GameMap>();
+        let unit = battle.active_turn().unwrap().unit;
+        let unreachable = map
+            .tiles
+            .iter()
+            .map(|(hex, _)| hex)
+            .find(|hex| battle.plan_move(map, unit, *hex).is_err())
+            .expect("the test map has a tile the unit can't reach");
+        app.insert_resource(CursorOnTile { hex: unreachable });
+        app.update();
+
+        assert!(app.world().get_resource::<PathLine>().is_none());
     }
 
     #[test]
@@ -228,6 +256,6 @@ mod tests {
         app.update();
 
         assert!(app.world().get_resource::<RangeHighlights>().is_none());
-        assert!(app.world().get_resource::<PathHighlights>().is_none());
+        assert!(app.world().get_resource::<PathLine>().is_none());
     }
 }
