@@ -228,4 +228,33 @@ mod tests {
         assert_eq!(skills(&["Melee Attack"]), slime.skills);
         assert_eq!(1, slime.base_attack);
     }
+
+    #[test]
+    fn fireball_is_a_circle_hitting_everyone_and_the_attacks_hit_one_enemy() {
+        let data = load_unit_data();
+        let skill = |name| data.skills.definitions.get(Id::from_name(name)).unwrap();
+
+        let fireball = skill("Fireball");
+        assert_eq!(
+            simulation::TargetShape::Circle {
+                radius: 1,
+                falloff_percent: 33
+            },
+            fireball.target_shape
+        );
+        assert_eq!((2, 6), (fireball.min_range, fireball.max_range));
+        assert!(
+            fireball.can_target_enemies && fireball.can_target_allies && fireball.can_target_self
+        );
+
+        for attack in ["Melee Attack", "Ranged Attack"] {
+            let attack = skill(attack);
+            assert_eq!(simulation::TargetShape::Tile, attack.target_shape);
+            assert!(attack.can_target_enemies);
+            assert!(!attack.can_target_allies && !attack.can_target_self);
+        }
+        for (_, skill) in data.skills.definitions.iter() {
+            assert_eq!(100, skill.damage_percent, "{}", skill.name);
+        }
+    }
 }

@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
     BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id,
-    Monster, Run, STARTING_SQUAD_SIZE, Skill, SpawnSide, SpawnTiles, TeamId, TeamOwner, TileData,
-    UnitClass, UnitDefinitions, UnitRace, Weapon,
+    Monster, Run, STARTING_SQUAD_SIZE, Skill, SpawnSide, SpawnTiles, TargetShape, TeamId,
+    TeamOwner, TileData, UnitClass, UnitDefinitions, UnitRace, Weapon,
 };
 
 fn stats() -> BaseStats {
@@ -55,6 +55,8 @@ fn skills() -> Definitions<Skill> {
             can_target_enemies: true,
             can_target_allies: false,
             can_target_self: false,
+            target_shape: TargetShape::Tile,
+            damage_percent: 100,
         },
     )])
 }

@@ -44,6 +44,7 @@ fn chosen_skill(action: &SelectedUnitAction) -> Option<Id<Skill>> {
 fn attack_clicked_tile(
     mut clicks: MessageReader<OnTileClicked>,
     battle: Res<Battle>,
+    map: Res<GameMap>,
     skills: Res<SkillManifest>,
     action: Res<State<SelectedUnitAction>>,
     mut use_skill: MessageWriter<UseSkillCommand>,
@@ -56,7 +57,7 @@ fn attack_clicked_tile(
         return;
     };
     if battle
-        .plan_skill(turn.unit, skill, &skills.definitions, click.tile)
+        .plan_skill(&map, turn.unit, skill, &skills.definitions, click.tile)
         .is_ok()
     {
         use_skill.write(UseSkillCommand {
@@ -90,9 +91,11 @@ fn update_attack_highlights(
 
     let skills = &skills.definitions;
     let targets = battle.skill_targets(&map, turn.unit, skill, skills);
-    let hovered = cursor
-        .map(|cursor| cursor.hex)
-        .filter(|hex| battle.plan_skill(turn.unit, skill, skills, *hex).is_ok());
+    let hovered = cursor.map(|cursor| cursor.hex).filter(|hex| {
+        battle
+            .plan_skill(&map, turn.unit, skill, skills, *hex)
+            .is_ok()
+    });
     let wanted = AttackHighlights {
         tiles: battle
             .skill_range(&map, turn.unit, skill, skills)

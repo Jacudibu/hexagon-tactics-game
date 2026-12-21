@@ -426,11 +426,13 @@ fn move_unit_command_listener(
 fn use_skill_command_listener(
     mut messages: MessageReader<UseSkillCommand>,
     mut battle: ResMut<Battle>,
+    map: Res<GameMap>,
     skills: Res<SkillManifest>,
     mut used: MessageWriter<SkillUsed>,
 ) {
     for command in messages.read() {
         match battle.use_skill(
+            &map,
             command.unit,
             command.skill,
             &skills.definitions,
