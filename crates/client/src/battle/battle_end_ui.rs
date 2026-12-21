@@ -1,18 +1,17 @@
 use crate::AppState;
-use crate::battle::{BattleEnded, BattleSystems, EndRunCommand};
+use crate::battle::{BattleEnded, BattleSystems, ContinueRunCommand, EndRunCommand};
 use bevy::feathers::constants::fonts;
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
 use bevy::feathers::font_styles::InheritableFont;
 use bevy::feathers::theme::{InheritableThemeTextColor, ThemeBackgroundColor, ThemedText};
 use bevy::feathers::tokens;
 use bevy::prelude::*;
-use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use simulation::BattleOutcome;
 
 /// Once the battle has ended, a screen over the whole battle says how it ended.
 ///
-/// - Victory: a "Victory" panel with a "Continue" button, disabled until rewards exist.
+/// - Victory: a "Victory" panel with a "Continue" button, which leads to the reward, see [ContinueRunCommand].
 /// - Defeat: a "Defeat" panel with a "Main menu" button, which ends the run, see [EndRunCommand].
 ///
 /// The screen dims the battle behind it and blocks the pointer from reaching the map, so nothing there can
@@ -50,8 +49,6 @@ struct BattleEndPanel;
 struct BattleEndContent {
     title: &'static str,
     button: &'static str,
-    /// Whether the button does something yet.
-    button_enabled: bool,
 }
 
 impl BattleEndContent {
@@ -60,13 +57,10 @@ impl BattleEndContent {
             BattleOutcome::Victory => Self {
                 title: "Victory",
                 button: "Continue",
-                // Leads to the rewards, once they exist.
-                button_enabled: false,
             },
             BattleOutcome::Defeat => Self {
                 title: "Defeat",
                 button: "Main menu",
-                button_enabled: true,
             },
         }
     }
@@ -91,15 +85,9 @@ fn show_battle_end_screen(
     commands.spawn_scene(title(panel, content.title));
     let mut button = commands.spawn_scene(button(panel, content.button));
     match ended.outcome {
-        // Leads on to the rewards, once they exist.
-        BattleOutcome::Victory => {}
-        BattleOutcome::Defeat => {
-            button.observe(end_run);
-        }
-    }
-    if !content.button_enabled {
-        button.insert(InteractionDisabled);
-    }
+        BattleOutcome::Victory => button.observe(continue_run),
+        BattleOutcome::Defeat => button.observe(end_run),
+    };
 }
 
 fn backdrop() -> impl Scene {
@@ -170,6 +158,11 @@ fn button(parent: Entity, label: &str) -> impl Scene {
     }
 }
 
+/// Goes on to the reward after a won battle.
+fn continue_run(_activate: On<Activate>, mut continue_run: MessageWriter<ContinueRunCommand>) {
+    continue_run.write(ContinueRunCommand);
+}
+
 /// Ends the run after a lost battle.
 fn end_run(_activate: On<Activate>, mut end_run: MessageWriter<EndRunCommand>) {
     end_run.write(EndRunCommand);
@@ -177,21 +170,20 @@ fn end_run(_activate: On<Activate>, mut end_run: MessageWriter<EndRunCommand>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{BattleEndContent, end_run};
-    use crate::battle::EndRunCommand;
-    use crate::battle::test_support::{lose_battle, turns_app};
+    use super::{BattleEndContent, continue_run, end_run};
+    use crate::battle::test_support::{lose_battle, turns_app, win_battle};
+    use crate::battle::{ContinueRunCommand, EndRunCommand, RewardOffered};
     use crate::map::UnloadMapCommand;
     use bevy::ecs::message::Messages;
     use bevy::ui_widgets::Activate;
-    use simulation::{BattleOutcome, Run};
+    use simulation::{BattleOutcome, Run, RunStage};
 
     #[test]
-    fn a_victory_shows_a_disabled_continue_button() {
+    fn a_victory_shows_a_continue_button() {
         assert_eq!(
             BattleEndContent {
                 title: "Victory",
                 button: "Continue",
-                button_enabled: false,
             },
             BattleEndContent::of(BattleOutcome::Victory)
         );
@@ -203,7 +195,6 @@ mod tests {
             BattleEndContent {
                 title: "Defeat",
                 button: "Main menu",
-                button_enabled: true,
             },
             BattleEndContent::of(BattleOutcome::Defeat)
         );
@@ -224,6 +215,29 @@ mod tests {
         assert!(matches!(
             unloads.iter_current_update_messages().next(),
             Some(UnloadMapCommand::UnloadAndReturnToMainMenu)
+        ));
+    }
+
+    #[test]
+    fn pressing_continue_after_a_victory_offers_a_reward_and_opens_the_squad_selection() {
+        let mut app = turns_app();
+        win_battle(&mut app);
+        let button = app.world_mut().spawn_empty().observe(continue_run).id();
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+
+        assert!(
+            !app.world()
+                .resource::<Messages<ContinueRunCommand>>()
+                .is_empty()
+        );
+        assert!(!app.world().resource::<Messages<RewardOffered>>().is_empty());
+        assert_eq!(RunStage::Reward, app.world().resource::<Run>().stage());
+        let unloads = app.world().resource::<Messages<UnloadMapCommand>>();
+        assert!(matches!(
+            unloads.iter_current_update_messages().next(),
+            Some(UnloadMapCommand::UnloadAndOpenSquadSelection)
         ));
     }
 }
