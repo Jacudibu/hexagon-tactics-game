@@ -20,9 +20,9 @@ Everything here is an idea unless listed under Decided.
   - The order units were placed in is kept: enemies count as placed before the player's units, and a unit taken back and placed again goes to the back
   - The "Start battle" button shows once a squad unit is placed, and can be pressed once every squad unit is placed; pressing it ends the placement and starts the turns (see combat.md)
 - [x] The player can usually see the whole map, and the enemies and where they stand
-- [x] For now, every battle is fought on the test map against 1 to 3 slimes (random), placed on random enemy spawn positions
-- [x] Each battle draws a new set of spawn positions and new slimes from the run's random numbers
-- [x] A battle cannot start if the map has no set of spawn positions, or if the picked set has fewer player spawn positions than the squad has units or fewer enemy spawn positions than there are enemies; the error is logged and the game returns to the main menu
+- [x] For now, every battle is fought on the test map, against enemies generated from a threat budget and encounter templates (see Enemies), placed on random enemy spawn positions
+- [x] Each battle draws a new set of spawn positions and new enemies from the run's random numbers
+- [x] A battle cannot start if the map has no set of spawn positions, if the picked set has fewer player spawn positions than the squad has units, or if no encounter template fits the threat budget and the set's enemy spawn positions; the error is logged and the game returns to the main menu
 - [ ] Enemies are a mix of units built like the player's and their own kinds
 - [x] For the prototype: full heal between battles
 - [x] Experience and levels gained in a battle stay with the squad (see units.md)
@@ -38,6 +38,27 @@ Everything here is an idea unless listed under Decided.
   - The player picks one of them, which joins the squad, or presses "Skip"; either way, nothing more is offered
   - The screen shows the offer and the current squad; "Start battle" is disabled until the reward was picked or skipped, and starts the next battle like the first
   - Escape does nothing on this screen for now
+
+## Enemies (decided)
+The setting should be heavily randomized but never unfair: which enemies appear, how many and at which level is decided by a threat budget that grows with the run's progress, filled from handmade encounter templates.
+
+- [x] Every monster has a threat cost: `threat: (base, per_level)` in `monsters.ron`. A monster's cost is `base + per_level × (level − 1)`
+- [x] Each battle has a threat budget, which grows with every battle of the run
+- [x] Encounter templates are defined in `assets/data/encounters.ron`. Each has a name, a description, a budget range (`min_budget`, `max_budget`, both included; `max_budget: None` means no upper limit), a `max_level_spread` (by how many levels the enemies' levels may differ at most) and a list of enemy entries, each with a monster and a minimum and maximum count
+- [x] The generator picks a random template among those whose budget range holds the budget, using the run's RNG. A template whose minimum counts need more enemies than the drawn set has enemy spawn positions, more than the budget at level 1, or no enemy at all is not picked
+- [x] Count first: a random number of each of the template's monsters, within its counts, the enemy spawn positions and the budget (at level 1); then the remaining budget is spread as levels, one level at a time to a random enemy, as long as one can take another level within the remaining budget and the level spread. The enemies never exceed the budget, the template's counts and level spread, or the enemy spawn positions
+  - A monster whose levels cost nothing stays at level 1
+  - With a level spread of 0, every enemy stays at level 1
+- Level first (a target level from the budget, then as many enemies as fit) was dropped: count first is the only approach
+- [x] Monsters above level 1 get their growth rolled once per level above 1 (see units.md), with the run's RNG, before the battle
+- [x] After a won battle, every squad unit gains experience equal to the sum of the defeated enemies' threat costs × 5 (see units.md)
+- Later: tags for encounters and enemy entries, spawn roles (front, back), threat levels per expedition node, other rewards from defeated enemies
+
+Placeholder values:
+- Threat budget: 10 in the run's first battle, plus 5 for every further battle
+- Slime: base 3, per level 2
+- One template, "Slime pack": 1 to 5 slimes, level spread at most 2, any budget
+- Experience: 5 per point of threat defeated
 
 ## The loop
 1. Assemble a squad
