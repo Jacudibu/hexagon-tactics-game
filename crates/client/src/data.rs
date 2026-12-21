@@ -187,6 +187,32 @@ mod tests {
         }
     }
 
+    /// Panics unless every stat of `growth` has a minimum no greater than its maximum.
+    fn assert_growth_range(growth: simulation::StatGrowth, name: &str) {
+        let (min, max) = (growth.min, growth.max);
+        assert!(min.health <= max.health, "{name}");
+        assert!(min.mana <= max.mana, "{name}");
+        assert!(min.movement <= max.movement, "{name}");
+        assert!(min.jump <= max.jump, "{name}");
+        assert!(min.strength <= max.strength, "{name}");
+        assert!(min.speed <= max.speed, "{name}");
+    }
+
+    #[test]
+    fn growth_ranges_have_their_minimum_below_their_maximum() {
+        let data = load_unit_data();
+
+        for (_, class) in data.classes.definitions.iter() {
+            assert_growth_range(class.growth, &class.name);
+        }
+        for (_, race) in data.races.definitions.iter() {
+            assert_growth_range(race.growth, &race.name);
+        }
+        for (_, monster) in data.monsters.definitions.iter() {
+            assert_growth_range(monster.growth, &monster.name);
+        }
+    }
+
     /// Panics unless the living and the dead sprite of `visuals` are files in the assets folder.
     fn assert_sprite_exists(visuals: Option<&super::UnitVisuals>, name: &str) {
         let visuals = visuals.unwrap_or_else(|| panic!("{name} has no visuals"));

@@ -7,7 +7,7 @@ use crate::data::{
     SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
 };
 use crate::unit_description::{
-    describe_attacks, describe_battle_stats, describe_kind, describe_status_effects,
+    describe_attacks, describe_battle_stats, describe_kind, describe_level, describe_status_effects,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::feathers::constants::{fonts, size};
@@ -60,6 +60,7 @@ pub(super) struct SelectedUnitActions;
 /// The texts on a unit's card.
 struct CardTexts {
     name: String,
+    /// What the unit is, and its level.
     kind: String,
     stats: String,
     attacks: String,
@@ -82,7 +83,11 @@ impl UnitTexts<'_> {
         let unit = &battle_unit.unit;
         CardTexts {
             name: unit.name.clone(),
-            kind: describe_kind(unit, &self.classes.definitions, &self.races.definitions),
+            kind: format!(
+                "{}\n{}",
+                describe_kind(unit, &self.classes.definitions, &self.races.definitions),
+                describe_level(unit.level, unit.experience)
+            ),
             stats: describe_battle_stats(battle_unit),
             attacks: describe_attacks(unit, &self.weapons.definitions, &self.skills.definitions),
             status_effects: describe_status_effects(battle_unit, &self.status_effects.definitions)
@@ -230,7 +235,7 @@ fn hover_popup(texts: &CardTexts, position: Vec2) -> impl Scene {
     }
 }
 
-/// A unit's name and what it is on top, its stats next to its weapon and skills below, then its status
+/// A unit's name, what it is and its level on top, its stats next to its weapon and skills below, then its status
 /// effects, if it has any.
 fn card(texts: &CardTexts) -> impl Scene {
     let CardTexts {

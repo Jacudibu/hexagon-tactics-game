@@ -32,8 +32,9 @@ use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest, UnitData
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{
-    AiCommand, AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex,
-    Id, Run, Skill, SkillDefinitions, SkillHit, TeamOwner, Turn,
+    AiCommand, AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId,
+    ExperienceGain, GameMap, Hex, Id, Run, RunStage, Skill, SkillDefinitions, SkillHit, TeamOwner,
+    Turn,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -60,8 +61,10 @@ use std::time::Duration;
 ///    [SkillUsed] of the deciding use reports the [BattleOutcome], and [BattleEnded] follows it. From then
 ///    on, the battle accepts no more commands, and a victory or defeat screen is shown.
 /// 10. After a defeat, [EndRunCommand] ends the [Run] and returns to the main menu, answered by [RunEnded].
-///     After a victory, [ContinueRunCommand] has the [Run] offer a reward and opens the squad selection,
-///     answered by [RewardOffered]. From there, the next battle starts with a [StartBattleCommand] again.
+///     A victory is rewarded right away: the [Run] gives the squad experience and prepares the units it
+///     offers, reported by [VictoryRewarded]. The victory screen shows the experience. Then
+///     [ContinueRunCommand] opens the squad selection with the offer, answered by [RewardOffered]. From
+///     there, the next battle starts with a [StartBattleCommand] again.
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
@@ -119,6 +122,7 @@ impl Plugin for BattleCommandsPlugin {
         app.add_message::<RunEnded>();
         app.add_message::<ContinueRunCommand>();
         app.add_message::<RewardOffered>();
+        app.add_message::<VictoryRewarded>();
 
         app.add_systems(
             Update,
@@ -133,6 +137,7 @@ impl Plugin for BattleCommandsPlugin {
                     end_turn_command_listener.run_if(on_message::<EndTurnCommand>),
                     move_unit_command_listener.run_if(on_message::<MoveUnitCommand>),
                     use_skill_command_listener.run_if(on_message::<UseSkillCommand>),
+                    reward_victory.run_if(on_message::<BattleEnded>),
                     end_run_command_listener.run_if(on_message::<EndRunCommand>),
                     continue_run_command_listener.run_if(on_message::<ContinueRunCommand>),
                 )
@@ -338,11 +343,19 @@ pub struct EndRunCommand;
 #[derive(Message, Clone, Copy)]
 pub struct RunEnded;
 
-/// Send this [Message] after a won battle to have the [Run] offer a reward and open the squad selection.
+/// Sent right after [BattleEnded] once a won battle was rewarded: the [Run]'s squad gained experience,
+/// and units are waiting to be offered.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct VictoryRewarded {
+    /// The experience every squad unit gained, in the order of [Run::squad], with its level-ups.
+    pub experience: Vec<ExperienceGain>,
+}
+
+/// Send this [Message] after a won and rewarded battle to open the squad selection with the reward.
 #[derive(Message, Clone, Copy)]
 pub struct ContinueRunCommand;
 
-/// Sent after a [ContinueRunCommand] had the [Run] offer a reward. The game opens the squad selection.
+/// Sent after a [ContinueRunCommand] once the reward is offered. The game opens the squad selection.
 #[derive(Message, Clone, Copy)]
 pub struct RewardOffered;
 
@@ -559,31 +572,56 @@ fn end_run_command_listener(
     run_ended.write(RunEnded);
 }
 
-/// Rewards a won battle: the [Run] offers units, and the game opens the squad selection once the map is
-/// unloaded.
-fn continue_run_command_listener(
-    mut messages: MessageReader<ContinueRunCommand>,
+/// Rewards a won battle as soon as it has ended: the [Run]'s squad gains experience, and units are
+/// prepared for the reward.
+fn reward_victory(
+    mut ended: MessageReader<BattleEnded>,
     battle: Res<Battle>,
     run: Option<ResMut<Run>>,
     units: UnitDataManifests,
+    mut rewarded: MessageWriter<VictoryRewarded>,
+) {
+    if !ended
+        .read()
+        .any(|ended| ended.outcome == BattleOutcome::Victory)
+    {
+        return;
+    }
+    let Some(mut run) = run else {
+        warn!("Could not reward the victory: there is no run");
+        return;
+    };
+
+    match run.reward_victory(&battle, units.unit_definitions()) {
+        Ok(experience) => {
+            rewarded.write(VictoryRewarded { experience });
+        }
+        Err(error) => warn!("Could not reward the victory: {error}"),
+    }
+}
+
+/// Opens the squad selection with the reward of a won battle once the map is unloaded.
+fn continue_run_command_listener(
+    mut messages: MessageReader<ContinueRunCommand>,
+    battle: Res<Battle>,
+    run: Option<Res<Run>>,
     mut unload_map: MessageWriter<UnloadMapCommand>,
     mut offered: MessageWriter<RewardOffered>,
 ) {
     // Several commands in one frame still continue once.
     messages.clear();
 
-    let Some(mut run) = run else {
+    let Some(run) = run else {
         warn!("Could not continue the run: it has ended");
         return;
     };
-
-    match run.reward_victory(&battle, units.unit_definitions()) {
-        Ok(()) => {
-            unload_map.write(UnloadMapCommand::UnloadAndOpenSquadSelection);
-            offered.write(RewardOffered);
-        }
-        Err(error) => warn!("Could not continue the run: {error}"),
+    if battle.outcome() != Some(BattleOutcome::Victory) || run.stage() != RunStage::Reward {
+        warn!("Could not continue the run: no reward is waiting");
+        return;
     }
+
+    unload_map.write(UnloadMapCommand::UnloadAndOpenSquadSelection);
+    offered.write(RewardOffered);
 }
 
 /// How long the AI waits after an attack before its next command, so the player can follow.
@@ -663,7 +701,7 @@ mod tests {
         AI_ATTACK_PAUSE, BattleEnded, ContinueRunCommand, EndRunCommand, EndTurnCommand,
         MoveUnitCommand, PlaceUnitCommand, RemoveUnitCommand, RewardOffered, RunEnded, SkillUsed,
         StartBattleCommand, StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved,
-        UnitPlaced, UnitRemoved, UseSkillCommand, players_turn,
+        UnitPlaced, UnitRemoved, UseSkillCommand, VictoryRewarded, players_turn,
     };
     use crate::AppState;
     use crate::battle::test_support::{
@@ -676,8 +714,8 @@ mod tests {
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use simulation::{
-        Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex, MOVEMENT_COST, Run,
-        RunStage, STARTING_SQUAD_SIZE, TeamId, TeamOwner, UnitDefinitions,
+        Battle, BattleOutcome, BattlePhase, BattleUnitId, EXPERIENCE_PER_VICTORY, GameMap, Hex,
+        MOVEMENT_COST, Run, RunStage, STARTING_SQUAD_SIZE, TeamId, TeamOwner, UnitDefinitions,
     };
     use std::path::PathBuf;
 
@@ -1218,6 +1256,50 @@ mod tests {
             app.world()
                 .resource::<Messages<UnloadMapCommand>>()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_won_battle_gives_every_squad_unit_experience_right_away() {
+        let mut app = turns_app();
+
+        win_battle(&mut app);
+
+        let rewarded: Vec<VictoryRewarded> = app
+            .world()
+            .resource::<Messages<VictoryRewarded>>()
+            .iter_current_update_messages()
+            .cloned()
+            .collect();
+        assert_eq!(1, rewarded.len());
+        let run = app.world().resource::<Run>();
+        assert_eq!(RunStage::Reward, run.stage());
+        assert_eq!(STARTING_SQUAD_SIZE, rewarded[0].experience.len());
+        for (gain, unit) in rewarded[0].experience.iter().zip(run.squad()) {
+            assert_eq!(EXPERIENCE_PER_VICTORY, gain.experience_gained);
+            assert_eq!(2, unit.level);
+        }
+        // The squad selection opens only once the player continues.
+        assert!(app.world().resource::<Messages<RewardOffered>>().is_empty());
+    }
+
+    #[test]
+    fn a_lost_battle_gives_no_experience() {
+        let mut app = turns_app();
+
+        lose_battle(&mut app);
+
+        assert!(
+            app.world()
+                .resource::<Messages<VictoryRewarded>>()
+                .is_empty()
+        );
+        assert!(
+            app.world()
+                .resource::<Run>()
+                .squad()
+                .iter()
+                .all(|unit| unit.level == 1)
         );
     }
 

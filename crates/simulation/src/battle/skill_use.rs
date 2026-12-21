@@ -488,8 +488,8 @@ mod tests {
     use super::{TargetRelation, attack_damage, in_range, skill_damage};
     use crate::battle::{BattleUnit, BattleUnitId};
     use crate::{
-        BaseStats, Definitions, Hex, Id, Monster, Skill, SkillEffect, TargetShape, TeamId, Unit,
-        UnitClass, UnitRace, Weapon,
+        BaseStats, Definitions, Hex, Id, Monster, Skill, SkillEffect, StatGrowth, TargetShape,
+        TeamId, Unit, UnitClass, UnitRace, Weapon,
     };
     use pretty_assertions::assert_eq;
 
@@ -539,6 +539,7 @@ mod tests {
             name: "Knight".to_string(),
             description: String::new(),
             base_stats: stats(2),
+            growth: StatGrowth::default(),
             starting_weapon: Id::from_name("Sword"),
             starting_skills: Vec::new(),
         };
@@ -546,6 +547,7 @@ mod tests {
             name: "hooman".to_string(),
             description: String::new(),
             base_stats: stats(3),
+            growth: StatGrowth::default(),
             names: Vec::new(),
         };
         let weapons = Definitions::from_iter([(
@@ -577,6 +579,7 @@ mod tests {
             name: "Slime".to_string(),
             description: String::new(),
             base_stats: stats(4),
+            growth: StatGrowth::default(),
             base_attack: 3,
             skills: Vec::new(),
         };

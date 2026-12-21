@@ -2,7 +2,7 @@ use super::UnitVisuals;
 use bevy::prelude::{Asset, Resource, TypePath, World};
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
-use simulation::{BaseStats, Definitions, Id, Monster};
+use simulation::{BaseStats, Definitions, Id, Monster, StatGrowth};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -17,6 +17,8 @@ pub struct RawMonster {
     name: String,
     description: String,
     base_stats: BaseStats,
+    /// How much units grow with each level.
+    growth: StatGrowth,
     base_attack: u32,
     /// Names of skills in `skills.ron`.
     skills: Vec<String>,
@@ -55,6 +57,7 @@ impl Manifest for MonsterManifest {
                     name: raw.name,
                     description: raw.description,
                     base_stats: raw.base_stats,
+                    growth: raw.growth,
                     base_attack: raw.base_attack,
                     skills: raw.skills.iter().map(|name| Id::from_name(name)).collect(),
                 },

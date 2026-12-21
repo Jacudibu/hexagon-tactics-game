@@ -1,4 +1,4 @@
-use crate::{BaseStats, Id};
+use crate::{BaseStats, Id, StatGrowth};
 use hexx::Hex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -63,6 +63,8 @@ pub struct UnitRace {
     pub name: String,
     pub description: String,
     pub base_stats: BaseStats,
+    /// How much units of this race grow with each level, added to their class's growth.
+    pub growth: StatGrowth,
     /// Names given to units of this race.
     pub names: Vec<String>,
 }
@@ -73,6 +75,8 @@ pub struct UnitClass {
     pub name: String,
     pub description: String,
     pub base_stats: BaseStats,
+    /// How much units of this class grow with each level, added to their race's growth.
+    pub growth: StatGrowth,
     /// The weapon every unit of this class starts with.
     pub starting_weapon: Id<Weapon>,
     /// Skills units of this class start with, in addition to their weapon's basic attack.
@@ -87,6 +91,8 @@ pub struct Monster {
     pub base_stats: BaseStats,
     pub base_attack: u32,
     pub skills: Vec<Id<Skill>>,
+    /// How much the monster grows with each level. Not used yet: monsters stay at level 1 for now.
+    pub growth: StatGrowth,
 }
 
 /// Something a unit can do in battle, such as an attack.

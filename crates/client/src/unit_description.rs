@@ -1,11 +1,11 @@
 //! Texts describing units, shared by the screens that show them.
 
 use simulation::{
-    BattleUnit, Definitions, Skill, StatusEffect, Unit, UnitClass, UnitKind, UnitRace, UnitStats,
-    Weapon,
+    BattleUnit, Definitions, EXPERIENCE_PER_LEVEL, LevelUp, Skill, StatusEffect, Unit, UnitClass,
+    UnitKind, UnitRace, UnitStats, Weapon,
 };
 
-/// The text on a unit's card: its name, what it is and its stats.
+/// The text on a unit's card: its name, what it is, its level and its stats.
 pub(crate) fn describe_unit(
     unit: &Unit,
     classes: &Definitions<UnitClass>,
@@ -13,9 +13,39 @@ pub(crate) fn describe_unit(
 ) -> String {
     let stats = &unit.stats;
     let kind = describe_kind(unit, classes, races);
+    let level = describe_level(unit.level, unit.experience);
     let stats = describe_stats(stats, &stats.max_health.to_string());
 
-    format!("{}\n{kind}\n\n{stats}", unit.name)
+    format!("{}\n{kind}\n{level}\n\n{stats}", unit.name)
+}
+
+/// A unit's level and its experience towards the next one.
+pub(crate) fn describe_level(level: u32, experience: u32) -> String {
+    format!("Level {level}, {experience}/{EXPERIENCE_PER_LEVEL} experience")
+}
+
+/// How much a unit's stats grew with a level-up, three stats to a line. Stats that did not grow are left
+/// out.
+pub(crate) fn describe_level_up(level_up: &LevelUp) -> String {
+    let increases = level_up.stat_increases;
+    let stats = [
+        ("Health", increases.health),
+        ("Mana", increases.mana),
+        ("Movement", increases.movement.into()),
+        ("Jump", increases.jump.into()),
+        ("Strength", increases.strength),
+        ("Speed", increases.speed),
+    ];
+    let grown: Vec<String> = stats
+        .iter()
+        .filter(|(_, increase)| *increase != 0)
+        .map(|(name, increase)| format!("{name} {increase:+}"))
+        .collect();
+    if grown.is_empty() {
+        return "No stat increases".to_string();
+    }
+    let lines: Vec<String> = grown.chunks(3).map(|line| line.join(", ")).collect();
+    lines.join("\n")
 }
 
 /// What a unit is: its class and race, or that it is a monster.
@@ -132,11 +162,14 @@ fn describe_range(min: u8, max: u8) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe_attacks, describe_battle_stats, describe_status_effects, describe_unit};
+    use super::{
+        describe_attacks, describe_battle_stats, describe_level, describe_level_up,
+        describe_status_effects, describe_unit,
+    };
     use simulation::{
-        BaseStats, Battle, Definitions, Hex, HexagonalMap, Id, Monster, Skill, SkillDefinitions,
-        SkillEffect, SpawnTiles, StatusEffect, TargetShape, TileData, Unit, UnitClass, UnitRace,
-        Weapon,
+        BaseStats, Battle, Definitions, Hex, HexagonalMap, Id, LevelUp, Monster, Skill,
+        SkillDefinitions, SkillEffect, SpawnTiles, StatGrowth, StatusEffect, TargetShape, TileData,
+        Unit, UnitClass, UnitRace, Weapon,
     };
 
     fn stats(health: i32, speed: i32) -> BaseStats {
@@ -157,6 +190,7 @@ mod tests {
                 name: "Mage".to_string(),
                 description: String::new(),
                 base_stats: stats(10, 2),
+                growth: StatGrowth::default(),
                 starting_weapon: Id::from_name("Staff"),
                 starting_skills: vec![Id::from_name("Fireball")],
             },
@@ -170,6 +204,7 @@ mod tests {
                 name: "birb".to_string(),
                 description: String::new(),
                 base_stats: stats(5, 3),
+                growth: StatGrowth::default(),
                 names: Vec::new(),
             },
         )])
@@ -231,6 +266,7 @@ mod tests {
                 name: "Slime".to_string(),
                 description: String::new(),
                 base_stats: stats(1, 1),
+                growth: StatGrowth::default(),
                 base_attack: 1,
                 skills: vec![Id::from_name("Melee Attack")],
             },
@@ -240,8 +276,57 @@ mod tests {
     #[test]
     fn unit_description_shows_name_class_race_and_stats() {
         assert_eq!(
-            "Pip\nMage, birb\n\nHealth 15\nMana 0\nMovement 3\nJump 3\nStrength 0\nSpeed 5",
+            "Pip\nMage, birb\nLevel 1, 0/100 experience\n\nHealth 15\nMana 0\nMovement 3\nJump 3\nStrength 0\nSpeed 5",
             describe_unit(&mage(), &classes(), &races())
+        );
+    }
+
+    #[test]
+    fn level_shows_the_experience_towards_the_next_level() {
+        assert_eq!("Level 3, 20/100 experience", describe_level(3, 20));
+    }
+
+    #[test]
+    fn level_up_lists_the_stats_that_grew() {
+        let level_up = LevelUp {
+            level: 4,
+            stat_increases: BaseStats {
+                health: 2,
+                speed: 1,
+                ..BaseStats::default()
+            },
+        };
+
+        assert_eq!("Health +2, Speed +1", describe_level_up(&level_up));
+    }
+
+    #[test]
+    fn level_up_without_growth_says_so() {
+        let level_up = LevelUp {
+            level: 2,
+            stat_increases: BaseStats::default(),
+        };
+
+        assert_eq!("No stat increases", describe_level_up(&level_up));
+    }
+
+    #[test]
+    fn level_up_puts_three_stats_on_a_line() {
+        let level_up = LevelUp {
+            level: 2,
+            stat_increases: BaseStats {
+                health: 1,
+                mana: 2,
+                movement: 3,
+                jump: 1,
+                strength: 2,
+                speed: 3,
+            },
+        };
+
+        assert_eq!(
+            "Health +1, Mana +2, Movement +3\nJump +1, Strength +2, Speed +3",
+            describe_level_up(&level_up)
         );
     }
 
@@ -257,6 +342,7 @@ mod tests {
                 name: "Slime".to_string(),
                 description: String::new(),
                 base_stats: stats(1, 1),
+                growth: StatGrowth::default(),
                 base_attack: 1,
                 skills: Vec::new(),
             },

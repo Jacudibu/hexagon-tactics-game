@@ -717,8 +717,8 @@ mod tests {
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
         BaseStats, Definitions, GameMap, Hex, HexagonalMap, Id, Monster, SeededRandom, Skill,
-        SkillEffect, SpawnSide, SpawnTiles, StatusEffect, TargetShape, TeamId, TileData, Unit,
-        UnitKind, generate_unit,
+        SkillEffect, SpawnSide, SpawnTiles, StatGrowth, StatusEffect, TargetShape, TeamId,
+        TileData, Unit, UnitKind, generate_unit,
     };
     use pretty_assertions::assert_eq;
     use std::sync::LazyLock;
@@ -767,6 +767,7 @@ mod tests {
                 },
                 base_attack: 1,
                 skills: Vec::new(),
+                growth: StatGrowth::default(),
             },
         )])
     }

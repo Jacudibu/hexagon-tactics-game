@@ -261,7 +261,7 @@ mod tests {
         ACTION_POINTS_PER_TURN, BattleUnit, BattleUnitId, Charge, NotEnoughActionPoints, Timeline,
         Turn, TurnError,
     };
-    use crate::{BaseStats, Id, Monster, TeamId, Unit};
+    use crate::{BaseStats, Id, Monster, StatGrowth, TeamId, Unit};
     use pretty_assertions::assert_eq;
 
     fn unit(speed: u32, team: TeamId) -> BattleUnit {
@@ -278,6 +278,7 @@ mod tests {
             },
             base_attack: 1,
             skills: Vec::new(),
+            growth: StatGrowth::default(),
         };
         let mut unit = Unit::new_monster(Id::from_name("Slime"), &monster);
         unit.stats.speed = speed;

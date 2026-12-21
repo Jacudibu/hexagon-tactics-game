@@ -5,6 +5,10 @@
             name: "Archer",
             description: "Hits from afar, best when given time to aim.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            growth: (
+                min: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+                max: (health: 1, mana: 1, movement: 1, jump: 1, strength: 1, speed: 1),
+            ),
             starting_weapon: "Bow",
             starting_skills: ["Aim"],
             sprite: "sprites/test_character.png",
@@ -14,6 +18,10 @@
             name: "Mage",
             description: "Wields magic.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            growth: (
+                min: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+                max: (health: 1, mana: 1, movement: 1, jump: 1, strength: 1, speed: 1),
+            ),
             starting_weapon: "Staff",
             starting_skills: ["Fireball"],
             sprite: "sprites/test_character.png",
@@ -23,6 +31,10 @@
             name: "Knight",
             description: "Armored and sturdy.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            growth: (
+                min: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+                max: (health: 1, mana: 1, movement: 1, jump: 1, strength: 1, speed: 1),
+            ),
             starting_weapon: "Sword",
             starting_skills: [],
             sprite: "sprites/test_character.png",
@@ -32,6 +44,10 @@
             name: "Rogue",
             description: "Quick and sneaky.",
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+            growth: (
+                min: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+                max: (health: 1, mana: 1, movement: 1, jump: 1, strength: 1, speed: 1),
+            ),
             starting_weapon: "Sword",
             starting_skills: ["Killer Instinct"],
             sprite: "sprites/test_character.png",

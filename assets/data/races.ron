@@ -5,12 +5,20 @@
             name: "hooman",
             description: "some generic description",
             base_stats: (health: 5, mana: 5, movement: 5, jump: 5, strength: 5, speed: 5),
+            growth: (
+                min: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+                max: (health: 2, mana: 2, movement: 2, jump: 2, strength: 2, speed: 2),
+            ),
             names: ["Alex", "Bob", "Carla", "Dana", "Emil"],
         ),
         (
             name: "birb",
             description: "some fancy birb-thing",
             base_stats: (health: 5, mana: 5, movement: 5, jump: 5, strength: 5, speed: 5),
+            growth: (
+                min: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
+                max: (health: 2, mana: 2, movement: 2, jump: 2, strength: 2, speed: 2),
+            ),
             names: ["Tweety", "Pip", "Kiwi", "Feathers", "Chirp"],
         ),
     ]

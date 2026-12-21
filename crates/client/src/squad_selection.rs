@@ -142,8 +142,8 @@ mod tests {
     use bevy::prelude::*;
     use bevy::state::app::StatesPlugin;
     use simulation::{
-        BaseStats, Definitions, Id, OFFER_SIZE, Run, RunStage, STARTING_SQUAD_SIZE, UnitClass,
-        UnitRace, Weapon,
+        BaseStats, Definitions, Id, OFFER_SIZE, Run, RunStage, STARTING_SQUAD_SIZE, StatGrowth,
+        UnitClass, UnitRace, Weapon,
     };
 
     fn stats() -> BaseStats {
@@ -169,6 +169,7 @@ mod tests {
                     name: "Knight".to_string(),
                     description: String::new(),
                     base_stats: stats(),
+                    growth: StatGrowth::default(),
                     starting_weapon: Id::from_name("Sword"),
                     starting_skills: Vec::new(),
                 },
@@ -182,6 +183,7 @@ mod tests {
                     name: "hooman".to_string(),
                     description: String::new(),
                     base_stats: stats(),
+                    growth: StatGrowth::default(),
                     names: vec!["Alex".to_string()],
                 },
             )]),
