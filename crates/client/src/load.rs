@@ -2,7 +2,7 @@ use crate::map;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use hexx::{ColumnMeshBuilder, FaceOptions, HexLayout, MeshInfo, UVOptions};
+use hexx::{ColumnMeshBuilder, EdgeDirection, FaceOptions, HexLayout, MeshInfo, UVOptions};
 use std::collections::HashMap;
 
 pub struct LoadPlugin;
@@ -27,6 +27,32 @@ pub struct HighlightMaterials {
 pub struct HexagonMeshes {
     pub flat: Handle<Mesh>,
     pub columns: HashMap<u8, Handle<Mesh>>,
+    /// Sides of the fluid column between a tile top and the fluid surface, by fluid height and [FluidSides].
+    pub fluid_sides: HashMap<(u8, FluidSides), Handle<Mesh>>,
+}
+
+/// Which of the six sides of a fluid column exist, one bit per [EdgeDirection].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct FluidSides(u8);
+
+impl FluidSides {
+    pub const NONE: Self = Self(0);
+    pub const ALL: Self = Self(0b11_1111);
+
+    #[must_use]
+    pub fn with(self, direction: EdgeDirection) -> Self {
+        Self(self.0 | (1 << direction.index()))
+    }
+
+    #[must_use]
+    pub fn contains(self, direction: EdgeDirection) -> bool {
+        self.0 & (1 << direction.index()) != 0
+    }
+
+    /// Every combination with at least one side.
+    pub fn all_combinations() -> impl Iterator<Item = Self> {
+        (1..=Self::ALL.0).map(Self)
+    }
 }
 
 #[derive(Debug, Resource)]
@@ -49,7 +75,23 @@ pub fn load_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         columns.insert(height, handle);
     }
 
-    commands.insert_resource(HexagonMeshes { flat, columns })
+    let mut fluid_sides = HashMap::new();
+    for fluid_height in 1..=map::MAX_FLUID_HEIGHT {
+        for sides in FluidSides::all_combinations() {
+            let mesh = generate_fluid_side_mesh(
+                &map::HEX_LAYOUT,
+                map::calculate_fluid_column_height(fluid_height),
+                sides,
+            );
+            fluid_sides.insert((fluid_height, sides), meshes.add(mesh));
+        }
+    }
+
+    commands.insert_resource(HexagonMeshes {
+        flat,
+        columns,
+        fluid_sides,
+    })
 }
 
 fn generate_hexagon_flat_mesh(hex_layout: &HexLayout) -> Mesh {
@@ -62,16 +104,33 @@ fn generate_hexagonal_column_mesh(hex_layout: &HexLayout, height: f32) -> Mesh {
         .without_bottom_face()
         .without_top_face()
         .center_aligned()
-        .with_sides_options(FaceOptions {
-            uv: UVOptions {
-                flip: BVec2 { x: true, y: true },
-                rect: hexx::Rect {
-                    min: Vec2::ZERO,
-                    max: Vec2::new(1.0, height),
-                },
-                ..Default::default()
+        .with_sides_options(side_face_options(height))
+        .build();
+
+    generate_mesh(mesh_info)
+}
+
+fn side_face_options(height: f32) -> FaceOptions {
+    FaceOptions {
+        uv: UVOptions {
+            flip: BVec2 { x: true, y: true },
+            rect: hexx::Rect {
+                min: Vec2::ZERO,
+                max: Vec2::new(1.0, height),
             },
             ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn generate_fluid_side_mesh(hex_layout: &HexLayout, height: f32, sides: FluidSides) -> Mesh {
+    let mesh_info = ColumnMeshBuilder::new(hex_layout, height)
+        .without_bottom_face()
+        .without_top_face()
+        .center_aligned()
+        .with_sides_options_fn(|direction| {
+            sides.contains(direction).then(|| side_face_options(height))
         })
         .build();
 
@@ -160,4 +219,41 @@ pub fn load_sprites(mut commands: Commands, asset_server: Res<AssetServer>) {
         _test_monster_dead: test_monster_dead,
     });
     // commands.insert_resource(GameData::load());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fluid_sides_contain_only_added_directions() {
+        let sides = FluidSides::NONE
+            .with(EdgeDirection::ALL_DIRECTIONS[0])
+            .with(EdgeDirection::ALL_DIRECTIONS[4]);
+
+        let contained: Vec<bool> = EdgeDirection::ALL_DIRECTIONS
+            .iter()
+            .map(|direction| sides.contains(*direction))
+            .collect();
+        assert_eq!(vec![true, false, false, false, true, false], contained);
+    }
+
+    #[test]
+    fn fluid_side_combinations_cover_every_non_empty_set() {
+        let combinations: Vec<FluidSides> = FluidSides::all_combinations().collect();
+
+        assert_eq!(63, combinations.len());
+        assert!(!combinations.contains(&FluidSides::NONE));
+        assert!(combinations.contains(&FluidSides::ALL));
+    }
+
+    #[test]
+    fn fluid_side_mesh_has_one_quad_per_side() {
+        let sides = FluidSides::NONE
+            .with(EdgeDirection::ALL_DIRECTIONS[1])
+            .with(EdgeDirection::ALL_DIRECTIONS[2]);
+        let mesh = generate_fluid_side_mesh(&map::HEX_LAYOUT, 0.4, sides);
+
+        assert_eq!(2 * 4, mesh.count_vertices());
+    }
 }

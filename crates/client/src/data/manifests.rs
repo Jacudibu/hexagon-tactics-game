@@ -1,10 +1,11 @@
 use super::{FluidDataManifest, TileSurfaceDataManifest};
+use crate::tile_material::{TileMaterial, TileOutline};
 use bevy::asset::{AssetServer, Assets, Handle};
 use bevy::color::{Color, LinearRgba, Srgba};
-use bevy::ecs::system::{SystemParam, SystemState};
+use bevy::ecs::system::SystemParam;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::pbr::StandardMaterial;
-use bevy::prelude::{AlphaMode, Res, ResMut, World};
+use bevy::prelude::{AlphaMode, Res, World};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -74,14 +75,11 @@ impl From<RawColor> for LinearRgba {
     }
 }
 
-type MaterialState<'w, 's> =
-    SystemState<(Res<'w, AssetServer>, ResMut<'w, Assets<StandardMaterial>>)>;
+/// Builds the [StandardMaterial] part of a [TileMaterial]. Add it with [add_tile_material].
+pub fn parse_raw_material(raw: RawMaterial, world: &World) -> StandardMaterial {
+    let asset_server = world.resource::<AssetServer>();
 
-pub fn parse_raw_material(raw: RawMaterial, world: &mut World) -> Handle<StandardMaterial> {
-    let mut state = MaterialState::new(world);
-    let (asset_server, mut materials) = state.get_mut(world).unwrap();
-
-    let material = StandardMaterial {
+    StandardMaterial {
         base_color: raw
             .base_color
             .unwrap_or(RawColor::Rgb(1.0, 1.0, 1.0))
@@ -97,12 +95,20 @@ pub fn parse_raw_material(raw: RawMaterial, world: &mut World) -> Handle<Standar
         perceptual_roughness: raw.perceptual_roughness.unwrap_or(0.5),
         emissive: raw.emissive.unwrap_or(RawColor::Rgb(0.0, 0.0, 0.0)).into(),
         ..Default::default()
-    };
+    }
+}
 
-    let handle = materials.add(material);
-    state.apply(world);
-
-    handle
+pub fn add_tile_material(
+    world: &mut World,
+    base: StandardMaterial,
+    outline: TileOutline,
+) -> Handle<TileMaterial> {
+    world
+        .resource_mut::<Assets<TileMaterial>>()
+        .add(TileMaterial {
+            base,
+            extension: outline,
+        })
 }
 
 fn load_image_with_repeated_address_mode(settings: &mut ImageLoaderSettings) {

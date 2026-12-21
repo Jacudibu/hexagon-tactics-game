@@ -1,5 +1,5 @@
-use super::manifests::{RawMaterial, parse_raw_material};
-use bevy::pbr::StandardMaterial;
+use super::manifests::{RawMaterial, add_tile_material, parse_raw_material};
+use crate::tile_material::{TileMaterial, TileOutline};
 use bevy::prelude::*;
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
@@ -9,8 +9,22 @@ use std::collections::HashMap;
 /// The visuals of a [TileSurfaceData].
 #[derive(Debug)]
 pub struct TileSurfaceVisuals {
-    pub top: Handle<StandardMaterial>,
-    pub side: Handle<StandardMaterial>,
+    pub top: Handle<TileMaterial>,
+    /// Like [Self::top], but without an outline, since the fluid surface above gets it instead.
+    pub top_under_fluid: Handle<TileMaterial>,
+    pub side: Handle<TileMaterial>,
+}
+
+impl TileSurfaceVisuals {
+    /// The material for the top face of a tile, depending on whether a fluid covers it.
+    #[must_use]
+    pub fn top_material(&self, has_fluid: bool) -> &Handle<TileMaterial> {
+        if has_fluid {
+            &self.top_under_fluid
+        } else {
+            &self.top
+        }
+    }
 }
 
 #[derive(Debug, Resource)]
@@ -50,11 +64,14 @@ impl Manifest for TileSurfaceDataManifest {
         for raw in raw_manifest.items {
             let id = Id::from_name(&raw.name);
 
+            let top = parse_raw_material(raw.top, world);
+            let side = parse_raw_material(raw.side, world);
             visuals.insert(
                 id,
                 TileSurfaceVisuals {
-                    top: parse_raw_material(raw.top, world),
-                    side: parse_raw_material(raw.side, world),
+                    top: add_tile_material(world, top.clone(), TileOutline::visible()),
+                    top_under_fluid: add_tile_material(world, top, TileOutline::hidden()),
+                    side: add_tile_material(world, side, TileOutline::visible()),
                 },
             );
             definitions.insert(

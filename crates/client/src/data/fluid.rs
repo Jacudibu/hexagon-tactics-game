@@ -1,5 +1,5 @@
-use super::manifests::{RawMaterial, parse_raw_material};
-use bevy::pbr::StandardMaterial;
+use super::manifests::{RawMaterial, add_tile_material, parse_raw_material};
+use crate::tile_material::{TileMaterial, TileOutline};
 use bevy::prelude::*;
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,8 @@ use std::collections::HashMap;
 /// The visuals of a [FluidData].
 #[derive(Debug)]
 pub struct FluidVisuals {
-    pub top: Handle<StandardMaterial>,
+    /// Used for both the fluid surface and the sides of the fluid column.
+    pub top: Handle<TileMaterial>,
 }
 
 #[derive(Debug, Resource)]
@@ -51,7 +52,10 @@ impl Manifest for FluidDataManifest {
             visuals.insert(
                 id,
                 FluidVisuals {
-                    top: parse_raw_material(raw.top, world),
+                    top: {
+                        let top = parse_raw_material(raw.top, world);
+                        add_tile_material(world, top, TileOutline::visible())
+                    },
                 },
             );
             definitions.insert(
