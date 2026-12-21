@@ -6,6 +6,7 @@ mod main_menu;
 mod map;
 mod map_editor;
 mod sprite_material;
+mod sprite_picking;
 mod squad_selection;
 mod tile_material;
 mod ui;
@@ -19,6 +20,7 @@ use crate::main_menu::MainMenuPlugin;
 use crate::map::MapPlugin;
 use crate::map_editor::MapEditorPlugin;
 use crate::sprite_material::SpriteMaterialPlugin;
+use crate::sprite_picking::SpriteAlphaPickingPlugin;
 use crate::squad_selection::SquadSelectionPlugin;
 use crate::tile_material::TileMaterialPlugin;
 use crate::ui::GuiSettingsPlugin;
@@ -29,6 +31,7 @@ pub fn create_client_app() -> App {
     app.add_plugins(DefaultPlugins)
         .add_plugins(TileMaterialPlugin)
         .add_plugins(SpriteMaterialPlugin)
+        .add_plugins(SpriteAlphaPickingPlugin)
         .add_plugins(DataPlugin)
         .add_plugins(LoadPlugin)
         .add_plugins(GuiSettingsPlugin)

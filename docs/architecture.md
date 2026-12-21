@@ -42,6 +42,7 @@ The rules are plain structs and functions, tested without a Bevy app.
 - `battle/`: everything on the battle screen.
 - `map/map_highlighting/`: tile highlights. A system inserts a highlight resource, such as `RangeHighlights`, and the plugin turns it into highlight entities. `PathLine` is the exception: it is shown as one generated line mesh (`path_line.rs`), whose geometry is a pure function tested without rendering.
 - `tile_material.rs` and `sprite_material.rs`: the custom materials for tile outlines and sprite outlines. Their shaders are in `assets/shaders/`.
+- `sprite_picking.rs`: a picking backend for `SpritePickable` meshes that only hits the texels the sprite material draws, so the transparent parts of a sprite don't block the tiles behind it. The mesh picking backend would hit the whole quad.
 
 ### Commands and results
 Every change to the run or the battle comes in as a command message and goes out as a result message: `MoveUnitCommand` is answered by `UnitMoved`, `UseSkillCommand` by `SkillUsed`, and so on. Command listeners call the simulation; presentation reacts to the result messages. The AI sends the same commands as the player.
@@ -63,7 +64,7 @@ Tile picking (`TilePickingSystems`) runs before all of them. `in_battle_phase(..
 - `UnitEntity` marks the entity showing a unit. It is immutable, and its hooks keep the `UnitEntities` index up to date, which finds a unit's entity by its `BattleUnitId`.
 - `Hovered`, `Selected` and `Targeted` mark unit entities, and decide the sprite outline.
 - `SelectedUnitAction` (`battle/unit_actions.rs`) is the state of the active unit: none, move, or attacking with a skill.
-- `TilePickingProxy` lets any entity count as a tile for picking. `UnitProxy` does the same for UI that stands for a unit, such as the turn order bar.
+- `TilePickingProxy` lets any entity count as a tile for picking, such as unit sprites, which are picked through `SpritePickable`. `UnitProxy` does the same for UI that stands for a unit, such as the turn order bar.
 
 ## Tests
 - Simulation tests live next to the code. Battle test helpers are in the tests module of `battle.rs`.

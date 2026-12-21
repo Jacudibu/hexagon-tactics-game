@@ -8,6 +8,7 @@ use crate::data::{MonsterManifest, SpriteVisuals, UnitClassManifest, UnitVisuals
 use crate::load::{ENEMY_SPAWN_COLOR, PLAYER_SPAWN_COLOR};
 use crate::map::{HEX_LAYOUT, TilePickingProxy, calculate_tile_height};
 use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
+use crate::sprite_picking::SpritePickable;
 use bevy::asset::AssetId;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::schedule::ScheduleConfigs;
@@ -126,7 +127,8 @@ fn unindex_unit_entity(mut world: DeferredWorld, context: HookContext) {
 #[derive(Component, Debug)]
 pub struct Corpse;
 
-/// The sprite of a [UnitEntity], a child of it. Picking it counts as picking the unit's tile.
+/// The sprite of a [UnitEntity], a child of it. Picking it counts as picking the unit's tile, and only
+/// its drawn texels can be picked, see [SpritePickable].
 /// [SpriteOf] links it to its unit.
 #[derive(Component, Debug)]
 pub struct UnitSprite;
@@ -304,7 +306,7 @@ fn spawn_unit_entities(
             Mesh3d(assets.mesh.0.clone()),
             Transform::default(),
             Visibility::Hidden,
-            Pickable::default(),
+            SpritePickable,
         ));
     }
 }
