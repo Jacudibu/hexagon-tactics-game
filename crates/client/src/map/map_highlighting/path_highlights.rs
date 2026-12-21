@@ -8,7 +8,8 @@ use simulation::Hex;
 #[derive(Component, Default)]
 pub struct PathHighlightMarker;
 
-#[derive(Debug, Resource)]
+/// The tiles of a path, shown with a dot each.
+#[derive(Debug, Resource, PartialEq)]
 pub struct PathHighlights {
     pub tiles: Vec<Hex>,
 }

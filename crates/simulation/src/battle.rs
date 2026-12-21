@@ -1,13 +1,17 @@
+mod movement;
 mod timeline;
 
+use crate::pathfinding::{FindPathParams, Occupant, Occupants, find_path, reachable_tiles};
 use crate::{Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit};
 use hexx::Hex;
+pub use movement::{MAX_FLUID_DEPTH, MOVEMENT_COST};
+use movement::{MovementCost, max_steps, movement_cost};
 use std::fmt::{Display, Formatter};
-use timeline::Timeline;
 pub use timeline::{
-    ACTION_POINTS_PER_TURN, CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, EndTurnError,
-    TURN_THRESHOLD, Turn,
+    ACTION_POINTS_PER_TURN, CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, TURN_THRESHOLD, Turn,
+    TurnError,
 };
+use timeline::{NotEnoughActionPoints, Timeline};
 
 /// The monster every enemy is, for now.
 pub const ENEMY_MONSTER: Id<Monster> = Id::from_name("Slime");
@@ -289,13 +293,214 @@ impl Battle {
     /// See [END_TURN_COST] and [CHARGE_PER_UNSPENT_ACTION_POINT] for what ending a turn costs.
     ///
     /// Nothing changes if ending fails.
-    pub fn end_turn(&mut self, id: BattleUnitId) -> Result<Option<Turn>, EndTurnError> {
+    pub fn end_turn(&mut self, id: BattleUnitId) -> Result<Option<Turn>, TurnError> {
         self.timeline
             .as_mut()
-            .ok_or(EndTurnError::TurnsNotStarted)?
+            .ok_or(TurnError::TurnsNotStarted)?
             .end_turn(id, &self.units)
     }
 }
+
+/// A move of the active unit along a path, and what it costs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitMove {
+    /// Every tile of the path, from where the unit stood to where it ends up.
+    pub path: Vec<Hex>,
+    /// The action points spent on steps that the movement left in the turn did not cover.
+    pub action_points: u32,
+}
+
+/// A tile the active unit can move to, and the action points that move costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReachableTile {
+    pub hex: Hex,
+    pub action_points: u32,
+}
+
+impl Battle {
+    /// Where the active unit `id` would move to reach `to`, and what it would cost, without moving it.
+    ///
+    /// The path is the shortest one. It passes through allies but never through enemies, and never ends
+    /// on a tile another unit stands on. Height differences up and down are limited by the unit's `jump`,
+    /// and fluids deeper than [MAX_FLUID_DEPTH] cannot be entered. Steps beyond the movement left in the
+    /// turn are bought automatically, see [MOVEMENT_COST].
+    pub fn plan_move(
+        &self,
+        map: &GameMap,
+        id: BattleUnitId,
+        to: Hex,
+    ) -> Result<UnitMove, MoveError> {
+        self.plan(map, id, to).map(|(unit_move, _)| unit_move)
+    }
+
+    /// Moves the active unit `id` to `to`, as planned by [Battle::plan_move], and spends what it costs.
+    ///
+    /// Nothing changes if moving fails.
+    pub fn move_unit(
+        &mut self,
+        map: &GameMap,
+        id: BattleUnitId,
+        to: Hex,
+    ) -> Result<UnitMove, MoveError> {
+        let (unit_move, cost) = self.plan(map, id, to)?;
+
+        let turn = self.active_turn_mut(id)?;
+        turn.spend_action_points(cost.action_points)?;
+        turn.movement_left = cost.movement_left;
+
+        if let Some(placement) = self
+            .placements
+            .iter_mut()
+            .find(|placement| placement.unit == id)
+        {
+            placement.hex = to;
+        }
+        Ok(unit_move)
+    }
+
+    fn plan(
+        &self,
+        map: &GameMap,
+        id: BattleUnitId,
+        to: Hex,
+    ) -> Result<(UnitMove, MovementCost), MoveError> {
+        let (turn, from, unit) = self.mover(id)?;
+        let occupants = self.occupants_for(id);
+        let path = find_path(map, from, to, path_params(unit, u32::MAX, &occupants))
+            .filter(|path| path.steps() > 0)
+            .ok_or(MoveError::Unreachable)?;
+        let cost = movement_cost(&turn, unit.unit.stats.movement, path.steps())
+            .ok_or(MoveError::NotEnoughActionPoints)?;
+
+        let unit_move = UnitMove {
+            path: path.into_tiles(),
+            action_points: cost.action_points,
+        };
+        Ok((unit_move, cost))
+    }
+
+    /// Every tile the active unit `id` can move to in its turn, with what moving there costs.
+    /// Empty if `id` is not the active unit.
+    #[must_use]
+    pub fn reachable_tiles(&self, map: &GameMap, id: BattleUnitId) -> Vec<ReachableTile> {
+        let Ok((turn, from, unit)) = self.mover(id) else {
+            return Vec::new();
+        };
+        let movement = unit.unit.stats.movement;
+        let occupants = self.occupants_for(id);
+        let params = path_params(unit, max_steps(&turn, movement), &occupants);
+
+        let mut tiles: Vec<ReachableTile> = reachable_tiles(map, from, params)
+            .into_iter()
+            .filter_map(|(hex, steps)| {
+                movement_cost(&turn, movement, steps).map(|cost| ReachableTile {
+                    hex,
+                    action_points: cost.action_points,
+                })
+            })
+            .collect();
+        // The search returns the tiles in no particular order.
+        tiles.sort_by_key(|tile| (tile.action_points, tile.hex.x, tile.hex.y));
+        tiles
+    }
+
+    /// The turn, position and unit of `id`, if it is the active unit.
+    fn mover(&self, id: BattleUnitId) -> Result<(Turn, Hex, &BattleUnit), MoveError> {
+        let turn = self
+            .timeline
+            .as_ref()
+            .ok_or(TurnError::TurnsNotStarted)?
+            .active()
+            .ok_or(TurnError::NoActiveUnit)?;
+        if turn.unit != id {
+            return Err(TurnError::NotTheActiveUnit(turn.unit).into());
+        }
+        // Every unit taking turns is placed and is one of the battle's units.
+        let from = self.position(id).ok_or(MoveError::Unreachable)?;
+        let unit = self.unit(id).ok_or(MoveError::Unreachable)?;
+        Ok((turn, from, unit))
+    }
+
+    /// The active turn, to spend its action points. Fails if it is not `id`'s turn.
+    fn active_turn_mut(&mut self, id: BattleUnitId) -> Result<&mut Turn, TurnError> {
+        self.timeline
+            .as_mut()
+            .ok_or(TurnError::TurnsNotStarted)?
+            .active_turn_mut(id)
+    }
+
+    /// What stands in the way of unit `id` when it moves: its allies can be passed, its enemies cannot.
+    fn occupants_for(&self, id: BattleUnitId) -> Occupants {
+        let Some(mover) = self.unit(id) else {
+            return Occupants::new();
+        };
+        self.placed_units()
+            .filter(|(other, _)| *other != id)
+            .filter_map(|(other, hex)| {
+                let team = self.unit(other)?.team;
+                let occupant = if team.is_enemy_of(mover.team) {
+                    Occupant::Blocking
+                } else {
+                    Occupant::Passable
+                };
+                Some((hex, occupant))
+            })
+            .collect()
+    }
+}
+
+fn path_params<'a>(
+    unit: &BattleUnit,
+    max_distance: u32,
+    occupants: &'a Occupants,
+) -> FindPathParams<'a> {
+    FindPathParams {
+        max_distance,
+        max_jump: unit.unit.stats.jump,
+        max_fluid_height: MAX_FLUID_DEPTH,
+        occupants,
+    }
+}
+
+/// Why a unit could not move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveError {
+    /// It is not the unit's turn.
+    NotItsTurn(TurnError),
+    /// No path leads from the unit to the tile, or the unit already stands on it.
+    Unreachable,
+    /// The path is longer than the unit can move with the action points it has left.
+    NotEnoughActionPoints,
+}
+
+impl From<TurnError> for MoveError {
+    fn from(error: TurnError) -> Self {
+        Self::NotItsTurn(error)
+    }
+}
+
+impl From<NotEnoughActionPoints> for MoveError {
+    fn from(_: NotEnoughActionPoints) -> Self {
+        Self::NotEnoughActionPoints
+    }
+}
+
+impl Display for MoveError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotItsTurn(error) => write!(f, "{error}"),
+            Self::Unreachable => write!(f, "the unit cannot get to the tile"),
+            Self::NotEnoughActionPoints => {
+                write!(
+                    f,
+                    "the unit has not enough action points left to move that far"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for MoveError {}
 
 /// Why a battle could not be started. Each case means the map or the data files are not set up properly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -388,8 +593,8 @@ impl std::error::Error for PlacementError {}
 mod tests {
     use super::{
         ACTION_POINTS_PER_TURN, Battle, BattlePhase, BattleStartError, BattleUnitId, ENEMY_MONSTER,
-        EndTurnError, MAX_ENEMIES, MIN_ENEMIES, PlacementError, StartTurnsError, TURN_THRESHOLD,
-        Turn,
+        MAX_ENEMIES, MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError, ReachableTile,
+        StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
     };
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
@@ -981,7 +1186,8 @@ mod tests {
         assert_eq!(
             Some(Turn {
                 unit: expected_next,
-                action_points: ACTION_POINTS_PER_TURN
+                action_points: ACTION_POINTS_PER_TURN,
+                movement_left: 0
             }),
             next
         );
@@ -996,7 +1202,7 @@ mod tests {
         let mut battle = placed_battle();
         let unit = squad_ids(&battle)[0];
 
-        assert_eq!(Err(EndTurnError::TurnsNotStarted), battle.end_turn(unit));
+        assert_eq!(Err(TurnError::TurnsNotStarted), battle.end_turn(unit));
     }
 
     #[test]
@@ -1010,9 +1216,271 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            Err(EndTurnError::NotTheActiveUnit(active)),
+            Err(TurnError::NotTheActiveUnit(active)),
             battle.end_turn(other)
         );
         assert_eq!(active, battle.active_turn().unwrap().unit);
+    }
+
+    /// A battle whose turns started, with one enemy on the first enemy position and the squad units
+    /// placed on the player positions in order, on `map`. Every unit has a movement of 3 and a jump of 1.
+    /// The first squad unit is the fastest and takes the first turn; it is returned along with the battle.
+    fn moving_battle(
+        map: &mut GameMap,
+        player: &[(i32, i32)],
+        enemy: &[(i32, i32)],
+    ) -> (Battle, BattleUnitId) {
+        map.spawn_positions = vec![spawn_tiles(player, enemy)];
+        let mut battle = start(map, player.len(), &mut FixedRandom::new([0, 0, 0]));
+        for unit in &mut battle.units {
+            unit.unit.stats.movement = 3;
+            unit.unit.stats.jump = 1;
+            unit.unit.stats.speed = 1;
+        }
+        let units = squad_ids(&battle);
+        battle.units[units[0].0].unit.stats.speed = 50;
+        for (unit, hex) in units.iter().zip(hexes(player)) {
+            battle.place(*unit, hex).unwrap();
+        }
+        battle.start_turns().unwrap();
+        assert_eq!(units[0], battle.active_turn().unwrap().unit);
+        (battle, units[0])
+    }
+
+    /// A flat map with a squad unit on (0, 0), which takes the first turn, and an enemy far away on (0, 4).
+    fn single_mover() -> (Battle, GameMap, BattleUnitId) {
+        let mut map = map(Vec::new());
+        let (battle, unit) = moving_battle(&mut map, &[(0, 0)], &[(0, 4)]);
+        (battle, map, unit)
+    }
+
+    fn turn(battle: &Battle) -> Turn {
+        battle.active_turn().unwrap()
+    }
+
+    #[test]
+    fn only_the_active_unit_can_move() {
+        let mut map = map(Vec::new());
+        let (mut battle, active) = moving_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 4)]);
+        let enemy = battle.unit_at(Hex::new(0, 4)).unwrap();
+        let ally = squad_ids(&battle)[1];
+
+        for other in [ally, enemy] {
+            let before = battle.position(other);
+            let result = battle.move_unit(&map, other, Hex::new(-1, 2));
+
+            assert_eq!(
+                Err(MoveError::NotItsTurn(TurnError::NotTheActiveUnit(active))),
+                result
+            );
+            assert_eq!(before, battle.position(other));
+            assert!(battle.reachable_tiles(&map, other).is_empty());
+        }
+        assert_eq!(ACTION_POINTS_PER_TURN, turn(&battle).action_points);
+    }
+
+    #[test]
+    fn units_cannot_move_while_placing() {
+        let map = map(vec![spawn_tiles(&[(0, 0)], &[(0, 4)])]);
+        let mut battle = start(&map, 1, &mut FixedRandom::new([0, 0, 0]));
+        let unit = squad_ids(&battle)[0];
+        battle.place(unit, Hex::new(0, 0)).unwrap();
+
+        assert_eq!(
+            Err(MoveError::NotItsTurn(TurnError::TurnsNotStarted)),
+            battle.move_unit(&map, unit, Hex::new(1, 0))
+        );
+        assert_eq!(Some(Hex::new(0, 0)), battle.position(unit));
+    }
+
+    #[test]
+    fn moving_moves_the_unit_along_the_path_and_reports_the_action_points_spent() {
+        let (mut battle, map, unit) = single_mover();
+
+        let unit_move = battle.move_unit(&map, unit, Hex::new(2, 0)).unwrap();
+
+        assert_eq!(
+            vec![Hex::new(0, 0), Hex::new(1, 0), Hex::new(2, 0)],
+            unit_move.path
+        );
+        assert_eq!(MOVEMENT_COST, unit_move.action_points);
+        assert_eq!(Some(Hex::new(2, 0)), battle.position(unit));
+        assert_eq!(Some(unit), battle.unit_at(Hex::new(2, 0)));
+        assert_eq!(None, battle.unit_at(Hex::new(0, 0)));
+    }
+
+    #[test]
+    fn moving_spends_2_action_points_for_a_budget_of_movement_steps_spread_over_several_moves() {
+        let (mut battle, map, unit) = single_mover();
+
+        let first = battle.move_unit(&map, unit, Hex::new(1, 0)).unwrap();
+        assert_eq!(2, first.action_points);
+        assert_eq!(ACTION_POINTS_PER_TURN - 2, turn(&battle).action_points);
+        assert_eq!(2, turn(&battle).movement_left);
+
+        let second = battle.move_unit(&map, unit, Hex::new(3, 0)).unwrap();
+        assert_eq!(0, second.action_points);
+        assert_eq!(ACTION_POINTS_PER_TURN - 2, turn(&battle).action_points);
+        assert_eq!(0, turn(&battle).movement_left);
+    }
+
+    #[test]
+    fn a_move_longer_than_the_budget_spends_further_action_points() {
+        let (mut battle, map, unit) = single_mover();
+        battle.move_unit(&map, unit, Hex::new(1, 0)).unwrap();
+
+        // Two steps are left, the move takes four: two more steps are bought.
+        let unit_move = battle.move_unit(&map, unit, Hex::new(1, 4)).unwrap();
+
+        assert_eq!(4, unit_move.path.len() - 1);
+        assert_eq!(2, unit_move.action_points);
+        assert_eq!(0, turn(&battle).action_points);
+        assert_eq!(1, turn(&battle).movement_left);
+    }
+
+    #[test]
+    fn a_move_needing_more_action_points_than_left_fails_and_changes_nothing() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = moving_battle(&mut map, &[(-3, 0)], &[(0, 4)]);
+        let before = turn(&battle);
+
+        // 4 AP buy two times three steps, the move takes seven.
+        let result = battle.move_unit(&map, unit, Hex::new(4, 0));
+
+        assert_eq!(Err(MoveError::NotEnoughActionPoints), result);
+        assert_eq!(Some(Hex::new(-3, 0)), battle.position(unit));
+        assert_eq!(before, turn(&battle));
+        assert!(battle.move_unit(&map, unit, Hex::new(3, 0)).is_ok());
+    }
+
+    #[test]
+    fn the_movement_budget_expires_at_the_end_of_the_turn() {
+        let (mut battle, map, unit) = single_mover();
+        battle.move_unit(&map, unit, Hex::new(1, 0)).unwrap();
+        assert_eq!(2, turn(&battle).movement_left);
+
+        battle.end_turn(unit).unwrap();
+        while turn(&battle).unit != unit {
+            let other = turn(&battle).unit;
+            battle.end_turn(other).unwrap();
+        }
+
+        assert_eq!(0, turn(&battle).movement_left);
+        assert_eq!(ACTION_POINTS_PER_TURN, turn(&battle).action_points);
+    }
+
+    #[test]
+    fn moving_to_the_units_own_tile_or_off_the_map_fails() {
+        let (mut battle, map, unit) = single_mover();
+
+        for target in [Hex::new(0, 0), Hex::new(9, 0)] {
+            assert_eq!(
+                Err(MoveError::Unreachable),
+                battle.move_unit(&map, unit, target),
+                "{target:?}"
+            );
+        }
+        assert_eq!(ACTION_POINTS_PER_TURN, turn(&battle).action_points);
+    }
+
+    #[test]
+    fn paths_pass_through_allies() {
+        let mut map = map(Vec::new());
+        let (battle, unit) = moving_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 4)]);
+
+        let unit_move = battle.plan_move(&map, unit, Hex::new(2, 0)).unwrap();
+
+        assert_eq!(
+            vec![Hex::new(0, 0), Hex::new(1, 0), Hex::new(2, 0)],
+            unit_move.path
+        );
+    }
+
+    #[test]
+    fn paths_do_not_pass_through_enemies() {
+        let mut map = map(Vec::new());
+        let (battle, unit) = moving_battle(&mut map, &[(0, 0)], &[(1, 0)]);
+
+        let unit_move = battle.plan_move(&map, unit, Hex::new(2, 0)).unwrap();
+
+        // Around the enemy takes one step more.
+        assert_eq!(4, unit_move.path.len());
+        assert!(!unit_move.path.contains(&Hex::new(1, 0)));
+    }
+
+    #[test]
+    fn paths_never_end_on_an_occupied_tile() {
+        let mut map = map(Vec::new());
+        let (battle, unit) = moving_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 1)]);
+
+        for occupied in [Hex::new(1, 0), Hex::new(0, 1)] {
+            assert_eq!(
+                Err(MoveError::Unreachable),
+                battle.plan_move(&map, unit, occupied),
+                "{occupied:?}"
+            );
+            let reachable = battle.reachable_tiles(&map, unit);
+            assert!(reachable.iter().all(|tile| tile.hex != occupied));
+        }
+    }
+
+    /// A flat map of height 1 with the tile at (1, 0) at `height`.
+    fn map_with_tile_at_height(height: u8) -> GameMap {
+        let mut map = map(Vec::new());
+        map.get_tile_mut_unchecked(Hex::new(1, 0)).height = height;
+        map
+    }
+
+    #[test]
+    fn climbing_higher_than_jump_is_blocked() {
+        // The units jump 1.
+        for (height, reachable) in [(2, true), (3, false)] {
+            let mut map = map_with_tile_at_height(height);
+            let (battle, unit) = moving_battle(&mut map, &[(0, 0)], &[(0, 4)]);
+
+            let result = battle.plan_move(&map, unit, Hex::new(1, 0));
+
+            assert_eq!(reachable, result.is_ok(), "height {height}");
+        }
+    }
+
+    #[test]
+    fn dropping_lower_than_jump_is_blocked() {
+        // The units jump 1.
+        for (height, reachable) in [(2, true), (3, false)] {
+            let mut map = map_with_tile_at_height(height);
+            let (battle, unit) = moving_battle(&mut map, &[(1, 0)], &[(0, 4)]);
+
+            let result = battle.plan_move(&map, unit, Hex::new(2, 0));
+
+            assert_eq!(reachable, result.is_ok(), "height {height}");
+        }
+    }
+
+    #[test]
+    fn reachable_tiles_cost_what_moving_there_costs() {
+        let (mut battle, map, unit) = single_mover();
+        battle.move_unit(&map, unit, Hex::new(1, 0)).unwrap();
+
+        let reachable = battle.reachable_tiles(&map, unit);
+
+        // Two steps are left, then 2 AP buy three more.
+        let farthest = reachable
+            .iter()
+            .map(|tile| Hex::new(1, 0).unsigned_distance_to(tile.hex))
+            .max();
+        assert_eq!(Some(5), farthest);
+        for tile in &reachable {
+            let planned = battle.plan_move(&map, unit, tile.hex).unwrap();
+            assert_eq!(planned.action_points, tile.action_points, "{:?}", tile.hex);
+        }
+        assert!(reachable.contains(&ReachableTile {
+            hex: Hex::new(3, 0),
+            action_points: 0
+        }));
+        assert!(reachable.contains(&ReachableTile {
+            hex: Hex::new(4, 0),
+            action_points: 2
+        }));
     }
 }
