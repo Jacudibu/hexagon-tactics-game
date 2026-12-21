@@ -8,7 +8,8 @@ use simulation::Hex;
 #[derive(Component, Default)]
 pub struct AttackHighlightMarker;
 
-/// Tiles an attack can reach, each in a shade telling whether the attack can hit something there.
+/// Tiles an attack can reach, each in a shade telling whether the attack can hit something there, and the
+/// tiles the attack would cover if used on the hovered tile.
 #[derive(Debug, Resource, PartialEq)]
 pub struct AttackHighlights {
     pub tiles: Vec<(Hex, AttackShade)>,
@@ -21,8 +22,8 @@ pub enum AttackShade {
     InRange,
     /// Holds a valid target.
     Target,
-    /// Holds the target the attack would hit, as it is hovered.
-    HoveredTarget,
+    /// Covered by the attack if it is used on the hovered tile. May lie beyond the attack's range.
+    Covered,
 }
 
 impl AttackShade {
@@ -30,7 +31,7 @@ impl AttackShade {
         match self {
             Self::InRange => materials.attack_range.clone(),
             Self::Target => materials.attack.clone(),
-            Self::HoveredTarget => materials.attack_hovered.clone(),
+            Self::Covered => materials.attack_hovered.clone(),
         }
     }
 }

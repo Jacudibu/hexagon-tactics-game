@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::battle::BattleSystems;
+use crate::battle::attack_action::Targeted;
 use crate::battle::move_animation::{MoveAnimation, start_move_animations};
 use crate::battle::unit_selection::{Hovered, Selected};
 use crate::camera::MainCamera;
@@ -20,7 +21,8 @@ use std::collections::HashSet;
 /// the color of its team. Dead units switch to their dead sprite.
 ///
 /// Unit entities are spawned, moved and despawned to match the [Battle] whenever it changes.
-/// A sprite stands in for its unit's tile when picking, and is outlined while its unit is hovered or selected.
+/// A sprite stands in for its unit's tile when picking, and is outlined while its unit is hovered, selected
+/// or [Targeted].
 pub(super) struct UnitSpritesPlugin;
 impl Plugin for UnitSpritesPlugin {
     fn build(&self, app: &mut App) {
@@ -160,6 +162,7 @@ type SyncedUnitEntities<'w, 's> = Query<
         Has<Corpse>,
         Has<Selected>,
         Has<Hovered>,
+        Has<Targeted>,
     ),
 >;
 
@@ -175,8 +178,17 @@ fn sync_unit_entities(
     assets: SpriteAssets,
 ) {
     let mut shown = HashSet::new();
-    for (entity, unit_entity, mut transform, children, walking, corpse, selected, hovered) in
-        &mut unit_entities
+    for (
+        entity,
+        unit_entity,
+        mut transform,
+        children,
+        walking,
+        corpse,
+        selected,
+        hovered,
+        targeted,
+    ) in &mut unit_entities
     {
         let Some(hex) = battle.position(unit_entity.unit) else {
             commands.entity(entity).despawn();
@@ -202,7 +214,7 @@ fn sync_unit_entities(
         else {
             continue;
         };
-        let outline = Outline::of(selected, hovered);
+        let outline = Outline::of(selected, hovered, targeted);
         for child in children.iter().filter(|child| sprites.contains(*child)) {
             commands
                 .entity(child)
@@ -350,7 +362,7 @@ fn fit_sprites_to_images(
                         *image = with_margin;
                     }
                     // Materials keep using the image they were prepared with until they change themselves.
-                    for outline in [Outline::None, Outline::Hovered, Outline::Selected] {
+                    for outline in Outline::ALL {
                         materials.get_mut(outline_materials.0.get(outline));
                     }
                 }
@@ -413,18 +425,30 @@ fn face_camera(
     }
 }
 
-/// Unit entities that were just selected or hovered.
-type NewlyMarked<'w, 's> = Query<'w, 's, Entity, Or<(Added<Selected>, Added<Hovered>)>>;
+/// Unit entities that were just selected, hovered or targeted.
+type NewlyMarked<'w, 's> =
+    Query<'w, 's, Entity, Or<(Added<Selected>, Added<Hovered>, Added<Targeted>)>>;
 
-/// Whether a unit entity is selected and hovered, and its children to find its sprite.
-type OutlineState<'w, 's> =
-    Query<'w, 's, (Has<Selected>, Has<Hovered>, &'static Children), With<UnitEntity>>;
+/// Whether a unit entity is selected, hovered and targeted, and its children to find its sprite.
+type OutlineState<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Has<Selected>,
+        Has<Hovered>,
+        Has<Targeted>,
+        &'static Children,
+    ),
+    With<UnitEntity>,
+>;
 
-/// Switches the outline of the sprites whose units were selected, deselected, hovered or unhovered.
+/// Switches the outline of the sprites whose units were selected, deselected, hovered, unhovered,
+/// targeted or no longer targeted.
 fn update_outlines(
     added: NewlyMarked,
     mut deselected: RemovedComponents<Selected>,
     mut unhovered: RemovedComponents<Hovered>,
+    mut untargeted: RemovedComponents<Targeted>,
     units: OutlineState,
     mut sprites: Query<(&OutlineMaterials, &mut MeshMaterial3d<SpriteMaterial>)>,
 ) {
@@ -432,14 +456,15 @@ fn update_outlines(
         .iter()
         .chain(deselected.read())
         .chain(unhovered.read())
+        .chain(untargeted.read())
         .collect();
 
     for entity in changed {
         // Despawned units need no outline anymore.
-        let Ok((selected, hovered, children)) = units.get(entity) else {
+        let Ok((selected, hovered, targeted, children)) = units.get(entity) else {
             continue;
         };
-        let outline = Outline::of(selected, hovered);
+        let outline = Outline::of(selected, hovered, targeted);
 
         for child in children {
             if let Ok((materials, mut material)) = sprites.get_mut(*child) {

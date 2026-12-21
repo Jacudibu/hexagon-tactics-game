@@ -20,6 +20,9 @@ pub const SELECTED_OUTLINE_COLOR: Srgba = tailwind::ORANGE_500;
 /// Outline color of a hovered unit, a paler orange than [SELECTED_OUTLINE_COLOR].
 pub const HOVERED_OUTLINE_COLOR: Srgba = tailwind::ORANGE_300;
 
+/// Outline color of a unit the hovered attack would hit.
+pub const TARGETED_OUTLINE_COLOR: Srgba = tailwind::RED_600;
+
 pub struct SpriteMaterialPlugin;
 impl Plugin for SpriteMaterialPlugin {
     fn build(&self, app: &mut App) {
@@ -33,13 +36,20 @@ pub enum Outline {
     None,
     Hovered,
     Selected,
+    /// The unit would be hit by the hovered attack.
+    Targeted,
 }
 
 impl Outline {
-    /// The outline of a unit that is `selected` and/or `hovered`. Being selected shows over being hovered.
+    pub const ALL: [Self; 4] = [Self::None, Self::Hovered, Self::Selected, Self::Targeted];
+
+    /// The outline of a unit that is `selected`, `hovered` and/or `targeted` by the hovered attack. Being
+    /// targeted shows over being selected, which shows over being hovered.
     #[must_use]
-    pub fn of(selected: bool, hovered: bool) -> Self {
-        if selected {
+    pub fn of(selected: bool, hovered: bool, targeted: bool) -> Self {
+        if targeted {
+            Self::Targeted
+        } else if selected {
             Self::Selected
         } else if hovered {
             Self::Hovered
@@ -65,6 +75,7 @@ impl SpriteOutline {
             Outline::None => LinearRgba::NONE,
             Outline::Hovered => HOVERED_OUTLINE_COLOR.into(),
             Outline::Selected => SELECTED_OUTLINE_COLOR.into(),
+            Outline::Targeted => TARGETED_OUTLINE_COLOR.into(),
         };
         Self { color }
     }
@@ -82,6 +93,7 @@ pub struct SpriteMaterials {
     pub none: Handle<SpriteMaterial>,
     pub hovered: Handle<SpriteMaterial>,
     pub selected: Handle<SpriteMaterial>,
+    pub targeted: Handle<SpriteMaterial>,
 }
 
 impl SpriteMaterials {
@@ -98,6 +110,7 @@ impl SpriteMaterials {
             none: add(Outline::None),
             hovered: add(Outline::Hovered),
             selected: add(Outline::Selected),
+            targeted: add(Outline::Targeted),
         }
     }
 
@@ -107,6 +120,7 @@ impl SpriteMaterials {
             Outline::None => &self.none,
             Outline::Hovered => &self.hovered,
             Outline::Selected => &self.selected,
+            Outline::Targeted => &self.targeted,
         }
     }
 }
@@ -117,10 +131,25 @@ mod tests {
 
     #[test]
     fn selected_outline_shows_over_hovered_outline() {
-        assert_eq!(Outline::Selected, Outline::of(true, true));
-        assert_eq!(Outline::Selected, Outline::of(true, false));
-        assert_eq!(Outline::Hovered, Outline::of(false, true));
-        assert_eq!(Outline::None, Outline::of(false, false));
+        assert_eq!(Outline::Selected, Outline::of(true, true, false));
+        assert_eq!(Outline::Selected, Outline::of(true, false, false));
+        assert_eq!(Outline::Hovered, Outline::of(false, true, false));
+        assert_eq!(Outline::None, Outline::of(false, false, false));
+    }
+
+    #[test]
+    fn targeted_outline_shows_over_selected_and_hovered_outlines() {
+        for (selected, hovered) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(Outline::Targeted, Outline::of(selected, hovered, true));
+        }
+    }
+
+    #[test]
+    fn targeted_outline_is_red() {
+        let targeted = SpriteOutline::new(Outline::Targeted).color;
+
+        assert_eq!(1.0, targeted.alpha);
+        assert!(targeted.red > targeted.green && targeted.red > targeted.blue);
     }
 
     #[test]
