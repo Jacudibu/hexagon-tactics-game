@@ -2,7 +2,6 @@ use crate::AppState;
 use crate::battle::BattleSystems;
 use crate::battle::unit_selection::{Hovered, Selected};
 use crate::battle::unit_sprites::UnitEntity;
-use crate::camera::EDGE_PAN_WIDTH;
 use crate::data::{
     SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
 };
@@ -43,7 +42,7 @@ const CURSOR_OFFSET: f32 = 16.0;
 
 /// Distance between the selected unit's panel and the edges of the screen, in percent of the screen height:
 /// just outside the edges where the camera pans, so the camera stays put while the panel is used.
-pub(super) const SCREEN_MARGIN: f32 = EDGE_PAN_WIDTH * 100.0 + 1.0;
+pub(super) const SCREEN_MARGIN: f32 = 1.0;
 
 /// The popup showing the hovered unit's stats.
 #[derive(Component, Clone, Default)]
