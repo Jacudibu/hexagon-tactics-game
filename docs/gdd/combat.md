@@ -29,6 +29,8 @@
   - [x] The "Move" button next to "End turn" enters move mode; clicking it again or right-clicking leaves it. A right-click only counts if the mouse was not dragged, so camera drags keep working. The unit stays in move mode after moving, and leaves it when its turn ends
   - [x] "Move", "End turn" and the AP display sit together at the bottom center of the screen
   - [x] In move mode, the reachable tiles are highlighted in shades that get darker the more AP reaching them costs: within the steps left, with 2 more AP, with 4 more AP. Hovering a reachable tile shows the path there; clicking it moves the unit
+    - [x] The path is shown as a solid line along the ground, from the unit's tile through the centre of every tile on the path, with sharp corners. Where the path climbs or drops, the line goes straight up or down at the shared edge of the two tiles. It ends in an arrowhead on the hovered tile, pointing the way the path enters it
+    - [x] Hovering an unreachable tile shows no line. The line disappears when move mode is left and while the unit walks; it can't be clicked, clicks go to the tile under it
   - [x] Entering move mode selects the active unit again. In move mode, clicking does not select other units; hovering them and their popups still work
   - [x] The unit walks along the path at 2 tiles per second, in a straight line from tile to tile, height changes included. Input is blocked while it walks
 - [x] The active unit attacks with its skills, spending AP (see "To try: action points" below)
