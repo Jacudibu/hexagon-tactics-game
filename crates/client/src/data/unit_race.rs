@@ -1,7 +1,7 @@
 use bevy::prelude::{Asset, Resource, TypePath, World};
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
-use simulation::{BaseStats, Definitions, Id, UnitRace};
+use simulation::{BaseStats, Definitions, Id, StatGrowth, UnitRace};
 
 #[derive(Debug, Resource)]
 pub struct UnitRaceManifest {
@@ -13,6 +13,8 @@ pub struct RawUnitRace {
     name: String,
     description: String,
     base_stats: BaseStats,
+    /// How much units grow with each level.
+    growth: StatGrowth,
     names: Vec<String>,
 }
 
@@ -42,6 +44,7 @@ impl Manifest for UnitRaceManifest {
                     name: raw.name,
                     description: raw.description,
                     base_stats: raw.base_stats,
+                    growth: raw.growth,
                     names: raw.names,
                 };
                 (id, definition)

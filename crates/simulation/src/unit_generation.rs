@@ -74,7 +74,7 @@ fn sorted_ids<T>(definitions: &Definitions<T>) -> Vec<Id<T>> {
 
 #[cfg(test)]
 pub(crate) mod test_fixtures {
-    use crate::{BaseStats, Definitions, Id, UnitClass, UnitRace, Weapon};
+    use crate::{BaseStats, Definitions, Id, StatGrowth, UnitClass, UnitRace, Weapon};
 
     fn stats(value: i32) -> BaseStats {
         BaseStats {
@@ -87,21 +87,40 @@ pub(crate) mod test_fixtures {
         }
     }
 
+    /// Every stat grows by 0 to `max`.
+    fn growth(max: i32) -> StatGrowth {
+        StatGrowth {
+            min: BaseStats::default(),
+            max: BaseStats {
+                health: max,
+                mana: max,
+                movement: max as i8,
+                jump: max as i8,
+                strength: max,
+                speed: max,
+            },
+        }
+    }
+
+    /// A class whose units grow by 0 to 1 per stat.
     pub(crate) fn class(name: &str) -> UnitClass {
         UnitClass {
             name: name.to_string(),
             description: String::new(),
             base_stats: stats(1),
+            growth: growth(1),
             starting_weapon: Id::from_name("Sword"),
             starting_skills: Vec::new(),
         }
     }
 
+    /// A race whose units grow by 0 to 2 per stat.
     pub(crate) fn race(name: &str, names: &[&str]) -> UnitRace {
         UnitRace {
             name: name.to_string(),
             description: String::new(),
             base_stats: stats(2),
+            growth: growth(2),
             names: names.iter().map(ToString::to_string).collect(),
         }
     }

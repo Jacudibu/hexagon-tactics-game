@@ -2,7 +2,7 @@ use super::UnitVisuals;
 use bevy::prelude::{Asset, Resource, TypePath, World};
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
-use simulation::{BaseStats, Definitions, Id, UnitClass};
+use simulation::{BaseStats, Definitions, Id, StatGrowth, UnitClass};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -17,6 +17,8 @@ pub struct RawUnitClass {
     name: String,
     description: String,
     base_stats: BaseStats,
+    /// How much units grow with each level.
+    growth: StatGrowth,
     /// Name of the weapon in `weapons.ron`.
     starting_weapon: String,
     /// Names of skills in `skills.ron`.
@@ -56,6 +58,7 @@ impl Manifest for UnitClassManifest {
                     name: raw.name,
                     description: raw.description,
                     base_stats: raw.base_stats,
+                    growth: raw.growth,
                     starting_weapon: Id::from_name(&raw.starting_weapon),
                     starting_skills: raw
                         .starting_skills

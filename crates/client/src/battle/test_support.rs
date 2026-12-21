@@ -18,8 +18,8 @@ use bevy::time::TimeUpdateStrategy;
 use simulation::{
     BaseStats, Battle, BattleOutcome, BattleUnitId, Condition, Definitions, ENEMY_MONSTER, GameMap,
     Hex, HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE, Skill, SkillEffect,
-    SpawnSide, SpawnTiles, StatusEffect, TargetShape, TeamId, TeamOwner, TileData, UnitClass,
-    UnitDefinitions, UnitRace, Weapon,
+    SpawnSide, SpawnTiles, StatGrowth, StatusEffect, TargetShape, TeamId, TeamOwner, TileData,
+    UnitClass, UnitDefinitions, UnitRace, Weapon,
 };
 use std::time::Duration;
 
@@ -42,6 +42,7 @@ fn monsters(skills: Vec<Id<Skill>>) -> Definitions<Monster> {
             name: "Slime".to_string(),
             description: String::new(),
             base_stats: stats(),
+            growth: StatGrowth::default(),
             base_attack: 1,
             skills,
         },
@@ -145,6 +146,7 @@ fn unit_manifests() -> (UnitClassManifest, UnitRaceManifest, WeaponManifest) {
             name: "Knight".to_string(),
             description: String::new(),
             base_stats: stats(),
+            growth: StatGrowth::default(),
             starting_weapon: Id::from_name("Sword"),
             starting_skills: vec![FIREBALL, AIM],
         },
@@ -155,6 +157,7 @@ fn unit_manifests() -> (UnitClassManifest, UnitRaceManifest, WeaponManifest) {
             name: "hooman".to_string(),
             description: String::new(),
             base_stats: stats(),
+            growth: StatGrowth::default(),
             names: vec!["Alex".to_string()],
         },
     )]);

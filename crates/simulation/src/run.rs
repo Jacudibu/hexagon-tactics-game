@@ -1,6 +1,7 @@
 use crate::{
-    Battle, BattleOutcome, BattleStartError, Definitions, GameMap, Monster, Random, SeededRandom,
-    Unit, UnitDefinitions, UnitGenerationError, generate_unit,
+    Battle, BattleOutcome, BattleStartError, Definitions, EXPERIENCE_PER_VICTORY, ExperienceGain,
+    GameMap, Monster, Random, SeededRandom, StatGrowth, Unit, UnitDefinitions, UnitGenerationError,
+    UnitKind, generate_unit,
 };
 use std::fmt::{Display, Formatter};
 
@@ -14,11 +15,13 @@ pub const STARTING_SQUAD_SIZE: usize = 3;
 ///
 /// 1. The starting squad is picked from offers, one unit at a time, see [Run::pick]
 /// 2. [Run::start_battle] starts a battle with the squad
-/// 3. After a victory, [Run::reward_victory] offers units again: the player picks one of them, which joins
-///    the squad, or skips the reward, see [Run::skip_reward]. Then the next battle can start.
+/// 3. After a victory, [Run::reward_victory] gives every squad unit experience, which may level it up, and
+///    offers units again: the player picks one of them, which joins the squad, or skips the reward, see
+///    [Run::skip_reward]. Then the next battle can start.
 ///
 /// A battle works on copies of the squad's units, so whatever happens to them in battle, the squad comes
-/// back to the run unchanged: fully healed, without status effects, and alive.
+/// back to the run unchanged: fully healed, without status effects, and alive. Only the experience and
+/// levels gained from a victory stay with the squad.
 ///
 /// Every random decision of the run is drawn from its [SeededRandom],
 /// so a run started with the same seed plays out the same way.
@@ -173,15 +176,20 @@ impl Run {
         Ok(battle)
     }
 
-    /// Ends the battle the run started in victory, and offers [OFFER_SIZE] new random units as a reward,
-    /// see [Run::pick] and [Run::skip_reward].
+    /// Ends the battle the run started in victory. Every squad unit took part in it, see [Run::start_battle],
+    /// and gains [EXPERIENCE_PER_VICTORY] experience, units that died included, see [Unit::gain_experience].
+    /// A humanoid's stats grow by the sum of its class's and race's [StatGrowth]. Then [OFFER_SIZE] new
+    /// random units are offered as a reward, see [Run::pick] and [Run::skip_reward].
     ///
-    /// Nothing changes if the run is not in a battle or `battle` was not won.
+    /// Returns the experience every squad unit gained, in squad order, with its level-ups.
+    ///
+    /// Nothing changes if the run is not in a battle, `battle` was not won, or the definitions are missing
+    /// something.
     pub fn reward_victory(
         &mut self,
         battle: &Battle,
         definitions: UnitDefinitions,
-    ) -> Result<(), RewardError> {
+    ) -> Result<Vec<ExperienceGain>, RewardError> {
         if self.stage != Stage::InBattle {
             return Err(RewardError::NotInBattle);
         }
@@ -189,10 +197,39 @@ impl Run {
             return Err(RewardError::NotWon);
         }
 
-        let offer =
-            generate_offer(&mut self.random, definitions).map_err(RewardError::Generation)?;
+        let growths = self
+            .squad
+            .iter()
+            .enumerate()
+            .map(|(index, unit)| growth(unit, definitions).ok_or(RewardError::NoGrowth { index }))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut random = self.random.clone();
+        let mut squad = self.squad.clone();
+        let gains = squad
+            .iter_mut()
+            .zip(growths)
+            .map(|(unit, growth)| unit.gain_experience(EXPERIENCE_PER_VICTORY, growth, &mut random))
+            .collect();
+        let offer = generate_offer(&mut random, definitions).map_err(RewardError::Generation)?;
+
+        self.random = random;
+        self.squad = squad;
         self.stage = Stage::Reward { offer };
-        Ok(())
+        Ok(gains)
+    }
+}
+
+/// How much a squad unit grows with each level: its class's growth plus its race's. `None` if either is
+/// not among the definitions, or the unit is a monster, which squads do not hold.
+fn growth(unit: &Unit, definitions: UnitDefinitions) -> Option<StatGrowth> {
+    match unit.kind {
+        UnitKind::Humanoid { class, race, .. } => {
+            let class = definitions.classes.get(class)?;
+            let race = definitions.races.get(race)?;
+            Some(class.growth + race.growth)
+        }
+        UnitKind::Monster(_) => None,
     }
 }
 
@@ -258,6 +295,8 @@ pub enum RewardError {
     NotInBattle,
     /// The battle is still going on, or was lost.
     NotWon,
+    /// The squad unit at `index` has no known growth: its class or race is not among the definitions.
+    NoGrowth { index: usize },
     /// The offer could not be generated.
     Generation(UnitGenerationError),
 }
@@ -267,6 +306,9 @@ impl Display for RewardError {
         match self {
             Self::NotInBattle => write!(f, "the run is not in a battle"),
             Self::NotWon => write!(f, "the battle was not won"),
+            Self::NoGrowth { index } => {
+                write!(f, "the growth of squad unit {index} is not defined")
+            }
             Self::Generation(error) => write!(f, "the offer could not be generated: {error}"),
         }
     }
@@ -297,8 +339,8 @@ mod tests {
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
         ActiveStatusEffect, BaseStats, Battle, BattleOutcome, BattleUnitId, Definitions,
-        ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id, Modifiers, Monster, SpawnTiles,
-        StatusEffect, TeamId, TileData,
+        ENEMY_MONSTER, EXPERIENCE_PER_LEVEL, EXPERIENCE_PER_VICTORY, GameMap, Hex, HexagonalMap,
+        Id, Modifiers, Monster, SpawnTiles, StatGrowth, StatusEffect, TeamId, TileData,
     };
     use pretty_assertions::assert_eq;
 
@@ -468,6 +510,7 @@ mod tests {
                 },
                 base_attack: 1,
                 skills: Vec::new(),
+                growth: StatGrowth::default(),
             },
         )])
     }
@@ -721,5 +764,166 @@ mod tests {
         };
 
         assert_eq!(battles(7), battles(7));
+    }
+
+    #[test]
+    fn every_squad_unit_gains_experience_after_a_won_battle_dead_units_included() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let mut battle = run.start_battle(&map(), &monsters()).unwrap();
+        let fallen = squad_ids(&battle)[0];
+        battle.unit_mut(fallen).unit.current_health = 0;
+        battle.end(BattleOutcome::Victory);
+
+        let gains = run
+            .reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+
+        assert_eq!(STARTING_SQUAD_SIZE, gains.len());
+        for (gain, unit) in gains.iter().zip(run.squad()) {
+            assert_eq!(EXPERIENCE_PER_VICTORY, gain.experience_gained);
+            assert_eq!((1, 0), (gain.level_before, gain.experience_before));
+            assert_eq!(1, gain.level_ups.len());
+            assert_eq!(2, unit.level);
+            assert_eq!(
+                EXPERIENCE_PER_VICTORY - EXPERIENCE_PER_LEVEL,
+                unit.experience
+            );
+        }
+    }
+
+    #[test]
+    fn experience_and_level_ups_add_up_over_several_victories() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+        let mut level_ups = Vec::new();
+
+        for _ in 0..5 {
+            let battle = win_battle(&mut run, &map);
+            let gains = run
+                .reward_victory(&battle, definitions.as_unit_definitions())
+                .unwrap();
+            level_ups.push(gains[0].level_ups.len());
+            run.skip_reward().unwrap();
+        }
+
+        // 120, 240, 360, 480 and 600 experience: the fifth victory gives two levels at once.
+        assert_eq!(vec![1, 1, 1, 1, 2], level_ups);
+        assert_eq!(7, run.squad()[0].level);
+        assert_eq!(0, run.squad()[0].experience);
+    }
+
+    #[test]
+    fn level_ups_raise_the_squads_stats_within_the_summed_growth_of_class_and_race() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+        let before = run.squad().to_vec();
+
+        for _ in 0..20 {
+            let battle = win_battle(&mut run, &map);
+            let gains = run
+                .reward_victory(&battle, definitions.as_unit_definitions())
+                .unwrap();
+            run.skip_reward().unwrap();
+            for level_up in gains.iter().flat_map(|gain| &gain.level_ups) {
+                let increases = level_up.stat_increases;
+                // The fixtures' classes grow by 0 to 1 and their races by 0 to 2 per stat.
+                for value in [
+                    increases.health,
+                    increases.mana,
+                    increases.movement.into(),
+                    increases.jump.into(),
+                    increases.strength,
+                    increases.speed,
+                ] {
+                    assert!((0..=3).contains(&value), "{value}");
+                }
+            }
+        }
+
+        for (before, after) in before.iter().zip(run.squad()) {
+            let levels = after.level - before.level;
+            assert_eq!(24, levels);
+            let grew = |before: u32, after: u32| (before..=before + 3 * levels).contains(&after);
+            assert!(grew(before.stats.max_health, after.stats.max_health));
+            assert!(grew(before.stats.speed, after.stats.speed));
+            assert_ne!(before.stats, after.stats);
+            assert_eq!(after.stats.max_health, after.current_health);
+        }
+    }
+
+    #[test]
+    fn same_seed_gives_same_stat_increases() {
+        let definitions = TestDefinitions::varied();
+        let gains = |seed| {
+            let mut run = ready_run(seed, &definitions);
+            let battle = win_battle(&mut run, &map());
+            let gains = run
+                .reward_victory(&battle, definitions.as_unit_definitions())
+                .unwrap();
+            (gains, run.squad().to_vec())
+        };
+
+        assert_eq!(gains(11), gains(11));
+    }
+
+    #[test]
+    fn levels_carry_into_the_next_battle_but_health_and_status_effects_do_not() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+        let mut battle = run.start_battle(&map, &monsters()).unwrap();
+        for id in squad_ids(&battle) {
+            battle.unit_mut(id).unit.current_health = 0;
+            battle.apply_status_effect(id, status_effect());
+        }
+        battle.end(BattleOutcome::Victory);
+        run.reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+        run.skip_reward().unwrap();
+
+        let next = run.start_battle(&map, &monsters()).unwrap();
+
+        let units: Vec<_> = next
+            .unplaced_squad_units()
+            .map(|(_, unit)| unit.unit.clone())
+            .collect();
+        assert_eq!(run.squad(), units);
+        for (_, unit) in next.unplaced_squad_units() {
+            assert_eq!(2, unit.unit.level);
+            assert_eq!(unit.unit.stats.max_health, unit.unit.current_health);
+            assert!(unit.status_effects().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_battle_that_is_not_won_gives_no_experience() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let squad = run.squad().to_vec();
+        let mut battle = run.start_battle(&map(), &monsters()).unwrap();
+        battle.end(BattleOutcome::Defeat);
+
+        let _ = run.reward_victory(&battle, definitions.as_unit_definitions());
+
+        assert_eq!(squad, run.squad());
+    }
+
+    #[test]
+    fn a_squad_unit_without_known_growth_changes_nothing() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let squad = run.squad().to_vec();
+        let battle = win_battle(&mut run, &map());
+        let mut incomplete = TestDefinitions::varied();
+        incomplete.races = Definitions::default();
+
+        let result = run.reward_victory(&battle, incomplete.as_unit_definitions());
+
+        assert_eq!(Err(RewardError::NoGrowth { index: 0 }), result);
+        assert_eq!(squad, run.squad());
+        assert_eq!(RunStage::InBattle, run.stage());
     }
 }

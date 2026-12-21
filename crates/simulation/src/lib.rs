@@ -8,6 +8,7 @@ mod battle;
 mod definitions;
 mod game_map;
 mod id;
+mod level;
 mod pathfinding;
 mod random;
 mod run;
@@ -33,6 +34,9 @@ pub use game_map::{Fluid, GameMap, TileData};
 pub use hexx::Hex;
 pub use hexx::storage::HexagonalMap;
 pub use id::Id;
+pub use level::{
+    EXPERIENCE_PER_LEVEL, EXPERIENCE_PER_VICTORY, ExperienceGain, LevelUp, StatGrowth,
+};
 pub use random::{Random, SeededRandom};
 pub use run::{
     OFFER_SIZE, PickError, RewardError, Run, RunStage, STARTING_SQUAD_SIZE, SkipRewardError,

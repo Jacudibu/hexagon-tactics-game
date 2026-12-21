@@ -4,8 +4,9 @@ use crate::{Definitions, Id, Monster, Skill, UnitClass, UnitRace, UnitStats, Wea
 pub struct Unit {
     pub name: String,
     pub kind: UnitKind,
-    pub level: u8,
-    pub experience: u8,
+    pub level: u32,
+    /// Experience towards the next level, see [crate::EXPERIENCE_PER_LEVEL].
+    pub experience: u32,
     pub current_health: u32,
     /// The unit's own stats. In battle, status effects change them: rules there read
     /// [BattleUnit::stats](crate::BattleUnit::stats) instead.
@@ -102,7 +103,8 @@ impl Unit {
 mod tests {
     use super::{Unit, UnitKind};
     use crate::{
-        BaseStats, Definitions, Id, Monster, Skill, UnitClass, UnitRace, UnitStats, Weapon,
+        BaseStats, Definitions, Id, Monster, Skill, StatGrowth, UnitClass, UnitRace, UnitStats,
+        Weapon,
     };
     use pretty_assertions::assert_eq;
 
@@ -133,6 +135,7 @@ mod tests {
             name: "Archer".to_string(),
             description: String::new(),
             base_stats: stats(1, 2, 3, 4, 5, 6),
+            growth: StatGrowth::default(),
             starting_weapon: Id::from_name("Bow"),
             starting_skills: vec![Id::from_name("Aim")],
         }
@@ -143,6 +146,7 @@ mod tests {
             name: "hooman".to_string(),
             description: String::new(),
             base_stats: stats(10, 20, 30, 40, 50, 60),
+            growth: StatGrowth::default(),
             names: vec!["Bob".to_string()],
         }
     }
@@ -165,6 +169,7 @@ mod tests {
             name: "Slime".to_string(),
             description: String::new(),
             base_stats: stats(7, 8, 2, 1, 3, 9),
+            growth: StatGrowth::default(),
             base_attack: 1,
             skills: vec![Id::from_name("Melee Attack")],
         }
@@ -222,6 +227,7 @@ mod tests {
         let class = UnitClass {
             starting_weapon: Id::from_name("Unknown"),
             base_stats: zero_stats(),
+            growth: StatGrowth::default(),
             ..archer()
         };
 
