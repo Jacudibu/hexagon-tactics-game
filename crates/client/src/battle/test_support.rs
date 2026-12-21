@@ -4,14 +4,15 @@ use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
 use crate::battle::unit_actions::{AttackMode, SelectedUnitAction};
 use crate::battle::{PlaceUnitCommand, StartBattleCommand, StartTurnsCommand};
-use crate::data::{MonsterManifest, SkillManifest};
+use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
-    BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id,
-    Monster, Run, STARTING_SQUAD_SIZE, Skill, SpawnSide, SpawnTiles, TargetShape, TeamId,
-    TeamOwner, TileData, UnitClass, UnitDefinitions, UnitRace, Weapon,
+    BaseStats, Battle, BattleUnitId, Condition, Definitions, ENEMY_MONSTER, GameMap, Hex,
+    HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE, Skill, SkillEffect, SpawnSide,
+    SpawnTiles, StatusEffect, TargetShape, TeamId, TeamOwner, TileData, UnitClass, UnitDefinitions,
+    UnitRace, Weapon,
 };
 
 fn stats() -> BaseStats {
@@ -44,9 +45,33 @@ pub(super) const MELEE_ATTACK: Id<Skill> = Id::from_name("Melee Attack");
 /// The skill every squad unit knows through its class, hitting everyone in a circle.
 pub(super) const FIREBALL: Id<Skill> = Id::from_name("Fireball");
 
+/// The skill every squad unit knows through its class, applying [AIM_EFFECT] to the caster.
+pub(super) const AIM: Id<Skill> = Id::from_name("Aim");
+
+/// Raises the damage of the next attack by 150 %, see [status_effects].
+pub(super) const AIM_EFFECT: Id<StatusEffect> = Id::from_name("Aim");
+
+/// [AIM_EFFECT]: +150 % damage, 1 charge, consumed by dealing damage, broken by moving and taking damage.
+fn status_effects() -> Definitions<StatusEffect> {
+    Definitions::from_iter([(
+        AIM_EFFECT,
+        StatusEffect {
+            name: "Aim".to_string(),
+            description: String::new(),
+            modifiers: Modifiers {
+                damage_percent: 150,
+                ..Modifiers::default()
+            },
+            charges: 1,
+            consumed_by: vec![Condition::DealingDamage],
+            broken_by: vec![Condition::Move, Condition::TakingDamage],
+        },
+    )])
+}
+
 /// [MELEE_ATTACK], for 2 AP, on enemies, reaching across the whole map of [map] so tests need not
-/// move the units first, and [FIREBALL], for 2 AP, hitting everyone in a circle of radius 1 around any tile
-/// within the same range.
+/// move the units first, [FIREBALL], for 2 AP, hitting everyone in a circle of radius 1 around any tile
+/// within the same range, and [AIM], for 2 AP, on the caster only.
 fn skills() -> Definitions<Skill> {
     Definitions::from_iter([
         (
@@ -61,7 +86,7 @@ fn skills() -> Definitions<Skill> {
                 can_target_allies: false,
                 can_target_self: false,
                 target_shape: TargetShape::Tile,
-                damage_percent: 100,
+                effects: vec![SkillEffect::Damage { percent: 100 }],
             },
         ),
         (
@@ -79,7 +104,25 @@ fn skills() -> Definitions<Skill> {
                     radius: 1,
                     falloff_percent: 33,
                 },
-                damage_percent: 100,
+                effects: vec![SkillEffect::Damage { percent: 100 }],
+            },
+        ),
+        (
+            AIM,
+            Skill {
+                name: "Aim".to_string(),
+                description: String::new(),
+                ap_cost: 2,
+                min_range: 0,
+                max_range: 0,
+                can_target_enemies: false,
+                can_target_allies: false,
+                can_target_self: true,
+                target_shape: TargetShape::Tile,
+                effects: vec![SkillEffect::ApplyStatusEffect {
+                    status_effect: AIM_EFFECT,
+                    duration: None,
+                }],
             },
         ),
     ])
@@ -94,7 +137,7 @@ fn run(size: usize) -> Run {
             description: String::new(),
             base_stats: stats(),
             starting_weapon: Id::from_name("Sword"),
-            starting_skills: vec![FIREBALL],
+            starting_skills: vec![FIREBALL, AIM],
         },
     )]);
     let races = Definitions::from_iter([(
@@ -163,6 +206,9 @@ pub(super) fn app(squad_size: usize) -> App {
     });
     app.insert_resource(SkillManifest {
         definitions: skills(),
+    });
+    app.insert_resource(StatusEffectManifest {
+        definitions: status_effects(),
     });
     app.add_plugins(BattleCommandsPlugin);
     app

@@ -7,46 +7,61 @@
 //! - [TargetShape::Circle]: every living unit within the circle's radius of the target tile that the
 //!   targeting flags allow. Any tile in range can be targeted, empty ones included.
 //!
-//! Height and line of sight do not matter. Using a skill spends its AP cost and deals damage, see
-//! [skill_damage]. A unit at 0 health dies: it leaves the turn order and stays on its tile as a corpse.
+//! Height and line of sight do not matter. Using a skill spends its AP cost and applies the skill's
+//! [SkillEffect](crate::SkillEffect)s to every unit hit: it deals damage, see [skill_damage], and applies
+//! status effects. A unit at 0 health dies: it leaves the turn order and stays on its tile as a corpse.
 //!
 //! A use of a skill is resolved in two steps, so later rules can hook into either: [Battle::plan_skill]
-//! works out the [SkillHit]s without changing the battle, then [Battle::use_skill] applies them.
+//! works out the [SkillHit]s without changing the battle, then [Battle::use_skill] applies them. The plan
+//! already includes the caster's damage modifiers, such as a prep skill's bonus.
 
+use super::status_effects::ActiveStatusEffect;
 use super::timeline::NotEnoughActionPoints;
 use super::{Battle, BattleUnit, BattleUnitId, TurnError};
-use crate::{Definitions, GameMap, Id, Skill, TargetShape, TeamId, Unit};
+use crate::{Condition, Definitions, GameMap, Id, Skill, StatusEffect, TargetShape, TeamId};
 use hexx::Hex;
 use std::fmt::{Display, Formatter};
 
-/// The damage `attacker` deals with an attack: its base attack plus its strength.
+/// The damage `attacker` deals with an attack: its base attack plus its strength in battle.
 ///
 /// The base attack is the weapon's for humanoids and the monster's own for monsters, see
-/// [Unit::base_attack]. There is no defense for now. A placeholder formula.
+/// [Unit::base_attack](crate::Unit::base_attack). There is no defense for now. A placeholder formula.
 #[must_use]
-pub(super) fn attack_damage(attacker: &Unit) -> u32 {
-    attacker.base_attack.saturating_add(attacker.stats.strength)
+pub(super) fn attack_damage(attacker: &BattleUnit) -> u32 {
+    attacker
+        .unit
+        .base_attack
+        .saturating_add(attacker.stats().strength)
 }
 
 /// The damage `skill` deals to a unit `steps` away from the tile it is used on, for an [attack_damage] of
-/// `attack`.
+/// `attack` and a damage modifier of `modifier_percent`. Skills without damage deal at least 1, too, so
+/// check [Skill::damage_percent] first.
 ///
-/// The attack damage is scaled by the skill's `damage_percent`, less a circle's `falloff_percent`
+/// The attack damage is scaled by the skill's damage percent, less a circle's `falloff_percent`
 /// percentage points per step: with a falloff of 33, a unit one step away takes 67 % of a 100 % skill's
-/// damage. A negative falloff increases the damage instead. The damage is rounded up and is always at
-/// least 1.
+/// damage. A negative falloff increases the damage instead. Then the damage modifier is applied: 150 adds
+/// 150 %. The damage is rounded up only after that, and is always at least 1.
 #[must_use]
-pub(super) fn skill_damage(attack: u32, skill: &Skill, steps: u32) -> u32 {
+pub(super) fn skill_damage(attack: u32, skill: &Skill, steps: u32, modifier_percent: i32) -> u32 {
     let falloff = match skill.target_shape {
         TargetShape::Tile => 0,
         TargetShape::Circle {
             falloff_percent, ..
         } => i64::from(falloff_percent),
     };
-    let percent = i64::from(skill.damage_percent) - falloff * i64::from(steps);
-    let damage =
-        u64::try_from(i64::from(attack) * percent).map_or(0, |scaled| scaled.div_ceil(100));
+    let percent = i64::from(skill.damage_percent().unwrap_or(0)) - falloff * i64::from(steps);
+    let modifier = (100 + i64::from(modifier_percent)).max(0);
+    let damage = u64::try_from(i64::from(attack) * percent * modifier)
+        .map_or(0, |scaled| scaled.div_ceil(100 * 100));
     u32::try_from(damage).unwrap_or(u32::MAX).max(1)
+}
+
+/// The definitions using a skill needs.
+#[derive(Debug, Clone, Copy)]
+pub struct SkillDefinitions<'a> {
+    pub skills: &'a Definitions<Skill>,
+    pub status_effects: &'a Definitions<StatusEffect>,
 }
 
 /// How a skill's target is related to its caster.
@@ -90,10 +105,19 @@ fn in_range(skill: &Skill, distance: u32) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SkillHit {
     pub unit: BattleUnitId,
-    /// The damage dealt to the unit. It loses as much health, down to 0.
+    /// The damage dealt to the unit, 0 for a skill without damage. It loses as much health, down to 0.
     pub damage: u32,
     /// Whether the unit dies of the hit.
     pub died: bool,
+}
+
+/// A status effect a skill applies to a unit it hits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppliedStatusEffect {
+    pub unit: BattleUnitId,
+    pub status_effect: Id<StatusEffect>,
+    /// The turns of the unit it lasts, or `None` if it lasts until it runs out of charges.
+    pub duration: Option<u8>,
 }
 
 /// A use of a skill by the active unit, and what it does.
@@ -109,6 +133,9 @@ pub struct SkillUse {
     /// Every unit the skill hits, in the order of [SkillUse::area]: a [TargetShape::Tile] skill hits
     /// exactly the unit on the target tile.
     pub hits: Vec<SkillHit>,
+    /// Every status effect the skill applies, to the units hit that survive, in the order of
+    /// [SkillUse::hits].
+    pub status_effects: Vec<AppliedStatusEffect>,
 }
 
 impl BattleUnit {
@@ -187,28 +214,46 @@ impl Battle {
             return Err(SkillError::NotEnoughActionPoints);
         }
 
-        let attack = self
+        let (attack, modifier) = self
             .unit(id)
-            .map(|caster| attack_damage(&caster.unit))
+            .map(|caster| (attack_damage(caster), caster.damage_modifier_percent()))
             .ok_or(SkillError::NotItsSkill)?;
+        let deals_damage = skill.damage_percent().is_some();
         let area: Vec<Hex> = skill
             .target_shape
             .covered_tiles(target)
             .into_iter()
             .filter(|hex| map.get_tile(*hex).is_some())
             .collect();
-        let hits = area
+        let hits: Vec<SkillHit> = area
             .iter()
             .filter_map(|hex| {
                 let unit = self.unit_at(*hex)?;
                 self.check_hit(id, skill, unit).ok()?;
                 let health = self.unit(unit)?.unit.current_health;
-                let damage = skill_damage(attack, skill, target.unsigned_distance_to(*hex));
+                let damage = if deals_damage {
+                    skill_damage(attack, skill, target.unsigned_distance_to(*hex), modifier)
+                } else {
+                    0
+                };
                 Some(SkillHit {
                     unit,
                     damage,
                     died: damage >= health,
                 })
+            })
+            .collect();
+        let status_effects = hits
+            .iter()
+            .filter(|hit| !hit.died)
+            .flat_map(|hit| {
+                skill
+                    .applied_status_effects()
+                    .map(|(status_effect, duration)| AppliedStatusEffect {
+                        unit: hit.unit,
+                        status_effect,
+                        duration,
+                    })
             })
             .collect();
 
@@ -218,6 +263,7 @@ impl Battle {
             area,
             action_points,
             hits,
+            status_effects,
         })
     }
 
@@ -225,29 +271,57 @@ impl Battle {
     /// spends the skill's AP cost, and every unit hit loses health. Units at 0 health die, leave the turn
     /// order and stay on their tiles as corpses.
     ///
+    /// Losing health is a [Condition::TakingDamage] for the unit hit. Dealing damage to at least one unit
+    /// is a [Condition::DealingDamage] for the caster, once per use. The skill's status effects are applied
+    /// after that, to the units hit that survive.
+    ///
     /// Nothing changes if using the skill fails.
     pub fn use_skill(
         &mut self,
         map: &GameMap,
         id: BattleUnitId,
         skill_id: Id<Skill>,
-        skills: &Definitions<Skill>,
+        definitions: SkillDefinitions,
         target: Hex,
     ) -> Result<SkillUse, SkillError> {
-        let skill_use = self.plan_skill(map, id, skill_id, skills, target)?;
+        let skill_use = self.plan_skill(map, id, skill_id, definitions.skills, target)?;
+        let status_effects = skill_use
+            .status_effects
+            .iter()
+            .map(|applied| {
+                let definition = definitions
+                    .status_effects
+                    .get(applied.status_effect)
+                    .ok_or(SkillError::UnknownStatusEffect)?;
+                let effect =
+                    ActiveStatusEffect::new(applied.status_effect, definition, applied.duration);
+                Ok((applied.unit, effect))
+            })
+            .collect::<Result<Vec<_>, SkillError>>()?;
 
         self.active_turn_mut(id)?
             .spend_action_points(skill_use.action_points)?;
 
-        for hit in &skill_use.hits {
+        for hit in skill_use.hits.iter().filter(|hit| hit.damage > 0) {
             let Some(unit) = self.units.get_mut(hit.unit.0) else {
                 continue;
             };
             unit.unit.current_health = unit.unit.current_health.saturating_sub(hit.damage);
+            unit.trigger(Condition::TakingDamage);
             if hit.died
                 && let Some(timeline) = self.timeline.as_mut()
             {
                 timeline.remove(hit.unit, &self.units);
+            }
+        }
+        if skill_use.hits.iter().any(|hit| hit.damage > 0)
+            && let Some(caster) = self.units.get_mut(id.0)
+        {
+            caster.trigger(Condition::DealingDamage);
+        }
+        for (unit, effect) in status_effects {
+            if let Some(unit) = self.units.get_mut(unit.0) {
+                unit.apply_status_effect(effect);
             }
         }
         Ok(skill_use)
@@ -342,6 +416,8 @@ pub enum SkillError {
     NotAllowedTarget,
     /// The skill costs more action points than the unit has left.
     NotEnoughActionPoints,
+    /// A status effect the skill applies is not among the status effect definitions.
+    UnknownStatusEffect,
 }
 
 impl From<TurnError> for SkillError {
@@ -371,6 +447,9 @@ impl Display for SkillError {
                     "the unit has not enough action points left for the skill"
                 )
             }
+            Self::UnknownStatusEffect => {
+                write!(f, "a status effect of the skill is not defined")
+            }
         }
     }
 }
@@ -380,10 +459,10 @@ impl std::error::Error for SkillError {}
 #[cfg(test)]
 mod tests {
     use super::{TargetRelation, attack_damage, in_range, skill_damage};
-    use crate::battle::BattleUnitId;
+    use crate::battle::{BattleUnit, BattleUnitId};
     use crate::{
-        BaseStats, Definitions, Hex, Id, Monster, Skill, TargetShape, TeamId, Unit, UnitClass,
-        UnitRace, Weapon,
+        BaseStats, Definitions, Hex, Id, Monster, Skill, SkillEffect, TargetShape, TeamId, Unit,
+        UnitClass, UnitRace, Weapon,
     };
     use pretty_assertions::assert_eq;
 
@@ -409,7 +488,7 @@ mod tests {
             can_target_allies: allies,
             can_target_self: caster,
             target_shape: TargetShape::Tile,
-            damage_percent: 100,
+            effects: vec![SkillEffect::Damage { percent: 100 }],
         }
     }
 
@@ -420,7 +499,9 @@ mod tests {
                 radius: 3,
                 falloff_percent,
             },
-            damage_percent,
+            effects: vec![SkillEffect::Damage {
+                percent: damage_percent,
+            }],
             ..skill(true, false, false)
         }
     }
@@ -460,7 +541,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(7 + 5, attack_damage(&unit));
+        assert_eq!(7 + 5, attack_damage(&BattleUnit::new(unit, TeamId::Player)));
     }
 
     #[test]
@@ -474,7 +555,7 @@ mod tests {
         };
         let unit = Unit::new_monster(Id::from_name("Slime"), &monster);
 
-        assert_eq!(3 + 4, attack_damage(&unit));
+        assert_eq!(3 + 4, attack_damage(&BattleUnit::new(unit, TeamId::Enemy)));
     }
 
     #[test]
@@ -567,10 +648,10 @@ mod tests {
     #[test]
     fn damage_percent_scales_the_attack_damage() {
         let mut half = skill(true, false, false);
-        half.damage_percent = 50;
+        half.effects = vec![SkillEffect::Damage { percent: 50 }];
 
-        assert_eq!(10, skill_damage(10, &skill(true, false, false), 0));
-        assert_eq!(5, skill_damage(10, &half, 0));
+        assert_eq!(10, skill_damage(10, &skill(true, false, false), 0, 0));
+        assert_eq!(5, skill_damage(10, &half, 0, 0));
     }
 
     #[test]
@@ -578,25 +659,35 @@ mod tests {
         let skill = circle(100, 33);
 
         // 100 %, then 67 %, 34 % and 1 %.
-        assert_eq!(300, skill_damage(300, &skill, 0));
-        assert_eq!(201, skill_damage(300, &skill, 1));
-        assert_eq!(102, skill_damage(300, &skill, 2));
-        assert_eq!(3, skill_damage(300, &skill, 3));
+        assert_eq!(300, skill_damage(300, &skill, 0, 0));
+        assert_eq!(201, skill_damage(300, &skill, 1, 0));
+        assert_eq!(102, skill_damage(300, &skill, 2, 0));
+        assert_eq!(3, skill_damage(300, &skill, 3, 0));
     }
 
     #[test]
     fn negative_falloff_increases_damage_per_step_from_the_center() {
         let skill = circle(100, -25);
 
-        assert_eq!(20, skill_damage(20, &skill, 0));
-        assert_eq!(25, skill_damage(20, &skill, 1));
-        assert_eq!(30, skill_damage(20, &skill, 2));
+        assert_eq!(20, skill_damage(20, &skill, 0, 0));
+        assert_eq!(25, skill_damage(20, &skill, 1, 0));
+        assert_eq!(30, skill_damage(20, &skill, 2, 0));
     }
 
     #[test]
     fn falloff_starts_from_the_damage_percent() {
         // 150 % less 33 percentage points: 117 %.
-        assert_eq!(117, skill_damage(100, &circle(150, 33), 1));
+        assert_eq!(117, skill_damage(100, &circle(150, 33), 1, 0));
+    }
+
+    #[test]
+    fn the_damage_modifier_applies_before_the_damage_is_rounded() {
+        // 67 % of 10 is 6.7, 250 % of that 16.75.
+        assert_eq!(17, skill_damage(10, &circle(100, 33), 1, 150));
+        // 100 % less 50 %.
+        assert_eq!(5, skill_damage(10, &circle(100, 33), 0, -50));
+        // Never below 1.
+        assert_eq!(1, skill_damage(10, &circle(100, 33), 0, -300));
     }
 
     #[test]
@@ -604,8 +695,8 @@ mod tests {
         // 67 % of 10 is 6.7, 34 % of 10 is 3.4.
         let skill = circle(100, 33);
 
-        assert_eq!(7, skill_damage(10, &skill, 1));
-        assert_eq!(4, skill_damage(10, &skill, 2));
+        assert_eq!(7, skill_damage(10, &skill, 1, 0));
+        assert_eq!(4, skill_damage(10, &skill, 2, 0));
     }
 
     #[test]
@@ -613,11 +704,11 @@ mod tests {
         let skill = circle(100, 60);
 
         // 40 % of 1 is 0.4, rounded up to 1.
-        assert_eq!(1, skill_damage(1, &skill, 1));
+        assert_eq!(1, skill_damage(1, &skill, 1, 0));
         // -20 %.
-        assert_eq!(1, skill_damage(10, &skill, 2));
+        assert_eq!(1, skill_damage(10, &skill, 2, 0));
         // No attack damage at all.
-        assert_eq!(1, skill_damage(0, &skill, 0));
-        assert_eq!(1, skill_damage(0, &self::skill(true, false, false), 0));
+        assert_eq!(1, skill_damage(0, &skill, 0, 0));
+        assert_eq!(1, skill_damage(0, &self::skill(true, false, false), 0, 0));
     }
 }

@@ -10,7 +10,9 @@ use simulation::{Battle, GameMap, Hex, Id, Skill, SkillUse, TargetShape};
 use std::collections::HashSet;
 
 /// Attack mode, [SelectedUnitAction::Attack]: the tiles within the chosen skill's range are highlighted in
-/// a light shade. For a [TargetShape::Tile] skill, the tiles with a valid target get a stronger one.
+/// a light shade. For a [TargetShape::Tile] skill, the tiles with a valid target get a stronger one. For a
+/// skill that only targets the caster, such as Aim, that is the caster's own tile, so the player uses it
+/// by clicking the unit.
 ///
 /// Hovering a valid target tile the active unit can afford to use the skill on previews the use: the tiles
 /// the skill would cover get the strongest shade, and the units it would hit are [Targeted], outlined in
@@ -206,7 +208,9 @@ mod tests {
     use super::{AttackActionPlugin, Targeted};
     use crate::battle::SkillUsed;
     use crate::battle::move_animation::MoveAnimationPlugin;
-    use crate::battle::test_support::{FIREBALL, MELEE_ATTACK, enemy_positions, turns_app};
+    use crate::battle::test_support::{
+        AIM, AIM_EFFECT, FIREBALL, MELEE_ATTACK, enemy_positions, turns_app,
+    };
     use crate::battle::unit_actions::SelectedUnitAction;
     use crate::battle::unit_sprites::UnitEntity;
     use crate::map::{AttackHighlights, AttackShade, CursorOnTile, OnTileClicked};
@@ -468,5 +472,52 @@ mod tests {
         let used = used.iter_current_update_messages().next().unwrap();
         assert_eq!(empty, used.target);
         assert_eq!(FIREBALL, used.skill);
+    }
+
+    #[test]
+    fn a_skill_on_the_caster_only_has_the_casters_tile_as_its_only_target() {
+        let app = app_with(AIM);
+        let battle = app.world().resource::<Battle>();
+        let own_tile = battle.position(battle.active_turn().unwrap().unit).unwrap();
+
+        assert_eq!(
+            HashSet::from([own_tile]),
+            tiles_with(&app, AttackShade::Target)
+        );
+        assert_eq!(1, app.world().resource::<AttackHighlights>().tiles.len());
+    }
+
+    #[test]
+    fn clicking_the_caster_uses_a_skill_on_the_caster_only() {
+        let mut app = app_with(AIM);
+        let battle = app.world().resource::<Battle>();
+        let unit = battle.active_turn().unwrap().unit;
+        let own_tile = battle.position(unit).unwrap();
+
+        app.world_mut()
+            .write_message(OnTileClicked { tile: own_tile });
+        app.update();
+
+        let used = app.world().resource::<Messages<SkillUsed>>();
+        let used = used.iter_current_update_messages().next().unwrap();
+        assert_eq!(AIM, used.skill);
+        assert_eq!(unit, used.status_effects[0].unit);
+        assert_eq!(AIM_EFFECT, used.status_effects[0].status_effect);
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(
+            AIM_EFFECT,
+            battle.unit(unit).unwrap().status_effects()[0].status_effect
+        );
+    }
+
+    #[test]
+    fn clicking_another_unit_does_not_use_a_skill_on_the_caster_only() {
+        let mut app = app_with(AIM);
+        let enemy = enemy_positions(&app)[0];
+
+        app.world_mut().write_message(OnTileClicked { tile: enemy });
+        app.update();
+
+        assert!(app.world().resource::<Messages<SkillUsed>>().is_empty());
     }
 }

@@ -1,7 +1,7 @@
 use bevy::prelude::{Asset, Resource, TypePath, World, warn};
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
-use simulation::{Definitions, Id, Skill, TargetShape};
+use simulation::{Definitions, Id, Skill, SkillEffect, TargetShape};
 
 #[derive(Debug, Resource)]
 pub struct SkillManifest {
@@ -19,7 +19,36 @@ pub struct RawSkill {
     can_target_allies: bool,
     can_target_self: bool,
     target_shape: TargetShape,
-    damage_percent: u16,
+    effects: Vec<RawSkillEffect>,
+}
+
+/// A [SkillEffect] as written in `skills.ron`.
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+pub enum RawSkillEffect {
+    Damage {
+        percent: u16,
+    },
+    ApplyStatusEffect {
+        /// Name of the status effect in `status_effects.ron`.
+        status_effect: String,
+        /// Turns of the unit hit, or `None` for no limit.
+        duration: Option<u8>,
+    },
+}
+
+impl From<RawSkillEffect> for SkillEffect {
+    fn from(raw: RawSkillEffect) -> Self {
+        match raw {
+            RawSkillEffect::Damage { percent } => Self::Damage { percent },
+            RawSkillEffect::ApplyStatusEffect {
+                status_effect,
+                duration,
+            } => Self::ApplyStatusEffect {
+                status_effect: Id::from_name(&status_effect),
+                duration,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -55,7 +84,7 @@ impl Manifest for SkillManifest {
                     can_target_allies: raw.can_target_allies,
                     can_target_self: raw.can_target_self,
                     target_shape: raw.target_shape,
-                    damage_percent: raw.damage_percent,
+                    effects: raw.effects.into_iter().map(SkillEffect::from).collect(),
                 };
                 (id, definition)
             })
@@ -127,7 +156,7 @@ mod tests {
             can_target_allies: false,
             can_target_self: false,
             target_shape,
-            damage_percent: 100,
+            effects: vec![super::RawSkillEffect::Damage { percent: 100 }],
         }
     }
 

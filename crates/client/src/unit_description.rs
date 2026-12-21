@@ -1,6 +1,9 @@
 //! Texts describing units, shared by the screens that show them.
 
-use simulation::{Definitions, Skill, Unit, UnitClass, UnitKind, UnitRace, UnitStats, Weapon};
+use simulation::{
+    BattleUnit, Definitions, Skill, StatusEffect, Unit, UnitClass, UnitKind, UnitRace, UnitStats,
+    Weapon,
+};
 
 /// The text on a unit's card: its name, what it is and its stats.
 pub(crate) fn describe_unit(
@@ -31,10 +34,48 @@ pub(crate) fn describe_kind(
     }
 }
 
-/// A unit's stats in battle, with its current and maximum health.
-pub(crate) fn describe_battle_stats(unit: &Unit) -> String {
-    let health = format!("{}/{}", unit.current_health, unit.stats.max_health);
-    describe_stats(&unit.stats, &health)
+/// A unit's stats in battle, changed by its status effects, with its current and maximum health.
+pub(crate) fn describe_battle_stats(unit: &BattleUnit) -> String {
+    let stats = unit.stats();
+    let health = format!("{}/{}", unit.unit.current_health, stats.max_health);
+    describe_stats(&stats, &health)
+}
+
+/// A unit's active status effects, each with the turns and charges it has left, or `None` if it has
+/// none.
+pub(crate) fn describe_status_effects(
+    unit: &BattleUnit,
+    status_effects: &Definitions<StatusEffect>,
+) -> Option<String> {
+    if unit.status_effects().is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = unit
+        .status_effects()
+        .iter()
+        .map(|effect| {
+            let name = status_effects
+                .get(effect.status_effect)
+                .map_or("?", |definition| definition.name.as_str());
+            let charges = plural(effect.charges.into(), "charge", "charges");
+            match effect.turns_left {
+                Some(turns) => {
+                    let turns = plural(turns.into(), "turn", "turns");
+                    format!("{name}: {turns} left, {charges}")
+                }
+                None => format!("{name}: {charges}"),
+            }
+        })
+        .collect();
+    Some(format!("Status effects\n{}", lines.join("\n")))
+}
+
+fn plural(count: u32, one: &str, many: &str) -> String {
+    if count == 1 {
+        format!("{count} {one}")
+    } else {
+        format!("{count} {many}")
+    }
 }
 
 fn describe_stats(stats: &UnitStats, health: &str) -> String {
@@ -91,9 +132,11 @@ fn describe_range(min: u8, max: u8) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe_attacks, describe_battle_stats, describe_unit};
+    use super::{describe_attacks, describe_battle_stats, describe_status_effects, describe_unit};
     use simulation::{
-        BaseStats, Definitions, Id, Monster, Skill, TargetShape, Unit, UnitClass, UnitRace, Weapon,
+        BaseStats, Battle, Definitions, Hex, HexagonalMap, Id, Monster, Skill, SkillDefinitions,
+        SkillEffect, SpawnTiles, StatusEffect, TargetShape, TileData, Unit, UnitClass, UnitRace,
+        Weapon,
     };
 
     fn stats(health: i32, speed: i32) -> BaseStats {
@@ -158,7 +201,7 @@ mod tests {
                 can_target_allies: false,
                 can_target_self: false,
                 target_shape: TargetShape::Tile,
-                damage_percent: 100,
+                effects: vec![SkillEffect::Damage { percent: 100 }],
             },
         )
     }
@@ -202,14 +245,156 @@ mod tests {
         );
     }
 
+    /// The squad unit `unit` in a started battle, which knows [haste], with a slime far away.
+    fn battle_with(unit: Unit) -> Battle {
+        let mut map = battle_map();
+        // Room for the most enemies a battle starts with.
+        let enemy_tiles = vec![Hex::new(0, 3), Hex::new(1, 2), Hex::new(-1, 3)];
+        map.spawn_positions = vec![SpawnTiles::new(vec![Hex::new(0, 0)], enemy_tiles).unwrap()];
+        let monsters = Definitions::from_iter([(
+            simulation::ENEMY_MONSTER,
+            Monster {
+                name: "Slime".to_string(),
+                description: String::new(),
+                base_stats: stats(1, 1),
+                base_attack: 1,
+                skills: Vec::new(),
+            },
+        )]);
+        let mut unit = unit;
+        unit.skills.push(Id::from_name("Haste"));
+        let mut battle = Battle::start(
+            &map,
+            &[unit],
+            &monsters,
+            &mut simulation::SeededRandom::from_seed(1),
+        )
+        .unwrap();
+        let (squad_unit, _) = battle.unplaced_squad_units().next().unwrap();
+        battle.place(squad_unit, Hex::new(0, 0)).unwrap();
+        battle.start_turns().unwrap();
+        battle
+    }
+
+    /// A self buff doubling speed for 2 turns, and focus, which has 2 charges and no time limit.
+    fn haste() -> (Definitions<Skill>, Definitions<StatusEffect>) {
+        let effect = |name: &str, speed, charges| {
+            (
+                Id::from_name(name),
+                StatusEffect {
+                    name: name.to_string(),
+                    description: String::new(),
+                    modifiers: simulation::Modifiers {
+                        percent: BaseStats {
+                            speed,
+                            ..BaseStats::default()
+                        },
+                        ..simulation::Modifiers::default()
+                    },
+                    charges,
+                    consumed_by: Vec::new(),
+                    broken_by: Vec::new(),
+                },
+            )
+        };
+        let (id, mut skill) = skill("Haste", 0, 0);
+        skill.can_target_self = true;
+        skill.can_target_enemies = false;
+        skill.effects = vec![
+            SkillEffect::ApplyStatusEffect {
+                status_effect: Id::from_name("Haste"),
+                duration: Some(2),
+            },
+            SkillEffect::ApplyStatusEffect {
+                status_effect: Id::from_name("Focus"),
+                duration: None,
+            },
+        ];
+        (
+            Definitions::from_iter([(id, skill)]),
+            Definitions::from_iter([effect("Haste", 100, 1), effect("Focus", 0, 2)]),
+        )
+    }
+
+    /// The squad unit of [battle_with] `unit` after using haste.
+    fn hasted(unit: Unit) -> (Battle, Definitions<StatusEffect>) {
+        let mut battle = battle_with(unit);
+        let (skills, status_effects) = haste();
+        let active = battle.active_turn().unwrap().unit;
+        battle
+            .use_skill(
+                &battle_map(),
+                active,
+                Id::from_name("Haste"),
+                SkillDefinitions {
+                    skills: &skills,
+                    status_effects: &status_effects,
+                },
+                Hex::new(0, 0),
+            )
+            .unwrap();
+        (battle, status_effects)
+    }
+
+    fn battle_map() -> simulation::GameMap {
+        simulation::GameMap {
+            radius: 3,
+            tiles: HexagonalMap::new(Hex::ZERO, 3, |_| TileData {
+                height: 1,
+                surface: Id::from_name("Grass"),
+                fluid: None,
+            }),
+            spawn_positions: Vec::new(),
+        }
+    }
+
+    fn squad_unit(battle: &Battle) -> &simulation::BattleUnit {
+        battle
+            .units()
+            .find(|(_, unit)| unit.team == simulation::TeamId::Player)
+            .unwrap()
+            .1
+    }
+
     #[test]
     fn battle_stats_show_current_and_max_health() {
         let mut unit = mage();
         unit.current_health = 7;
+        let battle = battle_with(unit);
 
         assert_eq!(
             "Health 7/15\nMana 0\nMovement 3\nJump 3\nStrength 0\nSpeed 5",
-            describe_battle_stats(&unit)
+            describe_battle_stats(squad_unit(&battle))
+        );
+    }
+
+    #[test]
+    fn battle_stats_include_status_effects() {
+        let (battle, _) = hasted(mage());
+
+        assert_eq!(
+            "Health 15/15\nMana 0\nMovement 3\nJump 3\nStrength 0\nSpeed 10",
+            describe_battle_stats(squad_unit(&battle))
+        );
+    }
+
+    #[test]
+    fn status_effects_show_their_turns_and_charges_left() {
+        let (battle, status_effects) = hasted(mage());
+
+        assert_eq!(
+            Some("Status effects\nHaste: 2 turns left, 1 charge\nFocus: 2 charges".to_string()),
+            describe_status_effects(squad_unit(&battle), &status_effects)
+        );
+    }
+
+    #[test]
+    fn a_unit_without_status_effects_shows_none() {
+        let battle = battle_with(mage());
+
+        assert_eq!(
+            None,
+            describe_status_effects(squad_unit(&battle), &haste().1)
         );
     }
 

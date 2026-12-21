@@ -10,6 +10,7 @@
 - [x] Units can be hovered and selected, squad units and monsters alike: hovering a unit's sprite or its tile hovers the unit, clicking it selects it, clicking an empty tile or nothing deselects
 - [x] A hovered unit's stats are shown in a popup next to the cursor; a selected unit's stats stay in a panel in the lower left corner
 - [x] The popup and the panel show a unit's name, its class and race (or that it is a monster), current and max health, its other stats, its weapon with its base attack (a monster's own base attack instead) and its skills with AP cost and range
+- [x] In battle, the popup and the panel show the stats as the unit's status effects change them, and list its active status effects with the turns and charges they have left
 - [x] Turn order by a timeline based on unit speed: faster units act more often
   - Charge time: every unit has a counter. Each tick, every unit adds its speed to its counter. A unit whose counter is at 100 or above can act; the one with the highest counter acts first. Nobody ticks while a unit can act
   - All values are integers
@@ -39,9 +40,10 @@
     - [x] `Tile`: a single target, the living unit on the target tile, which the skill's flags must allow. Empty tiles cannot be targeted
     - [x] `Circle { radius, falloff_percent }`: every living unit within `radius` steps of the target tile that the skill's flags allow; the caster only with `can_target_self`. Any tile in range can be targeted, empty ones included. A radius of 0 logs a warning when the skill data is loaded
     - Further shapes (lines, semi-circles) come later
-  - [x] Damage (placeholder formula): (base attack + strength) × the skill's `damage_percent` / 100, where the base attack is the weapon's for humanoids and the monster's own for monsters. There is no defense for now. The damage dealt is not capped at the target's health
+  - [x] Damage (placeholder formula): (base attack + strength) × the skill's damage percent / 100, where the base attack is the weapon's for humanoids and the monster's own for monsters. There is no defense for now. The damage dealt is not capped at the target's health
   - [x] A circle's damage falls off by `falloff_percent` percentage points for each step between the unit hit and the target tile, subtracted from `damage_percent`: with 100 % and a falloff of 33, a unit one step away takes 67 %, two steps away 34 %. A negative falloff increases the damage towards the edge
-  - [x] Damage is rounded up and is always at least 1
+  - [x] The damage modifiers of the caster's status effects are added together and applied to that damage: +150 % turns 10 damage into 25. With area attacks, they apply to every unit hit
+  - [x] Damage is rounded up, after the damage modifiers, and is always at least 1
   - [x] Corpses take no damage
   - [x] A unit at 0 health dies: it leaves the turn order and stays on its tile as a corpse
   - [x] Corpses block their tile: no unit can move through one or end a move on it
@@ -59,7 +61,8 @@
 - [x] Move, act, then move again is allowed
 - No RNG in battles: no hit chances, misses or random crits
 - Variety comes from passive effects and prep skills instead (see below)
-- [ ] What breaks a prep skill is defined per skill, not by a global rule
+- [x] What breaks a prep skill is defined per skill, not by a global rule
+- [x] Status effects (see "Status effects" below)
 - [x] Tiles have different heights; a jump stat determines how much height a unit can traverse
 - [x] For now, the jump stat also limits dropping down on the unit's own movement
 - [ ] Units can be pushed; a fall higher than their jump stat damages them
@@ -77,6 +80,29 @@
 - [ ] The AI uses the same commands as a player
 - [ ] For the AI, "closest" is measured along a proper path and takes attack range into account: the way to a tile it can attack from, not to the target itself
 
+## Status effects (decided)
+- [x] Skills apply status effects, defined as data in `assets/data/status_effects.ron` (see units.md for the skill effect). A status effect changes stats or damage for a while. Status effects can be positive or negative; for now only positive ones are in use
+- [x] Each status effect has a name, a description, its modifiers, its charges (1 if not given), consume conditions and break conditions
+- [x] Modifiers: flat stats, percentage stats and a damage modifier in percent. Each is optional
+- [x] Conditions are listed individually, e.g. `[Move, TakingDamage]`. For now there are:
+  - [x] `Move`: the unit moves
+  - [x] `TakingDamage`: the unit loses health to a skill
+  - [x] `DealingDamage`: the unit deals damage to at least one unit with a skill; once per use of the skill, however many units it hits. A skill hitting nobody deals no damage
+- [x] A consume condition removes one charge, a break condition removes all charges. At 0 charges the status effect ends
+- [x] A unit has at most one instance of each status effect. Applying it again replaces the existing one, with fresh charges and duration. Status effects do not stack
+- [x] Durations count turns of the affected unit: they tick down by 1 at the end of its turn, and at 0 the status effect ends. A duration of 2 therefore covers the turn it is applied in and the next one. Without a duration, a status effect lasts until it runs out of charges or the battle ends
+- [x] Stats: the flat modifiers of all status effects are added to the unit's stats first, then their percentage modifiers, added together, are applied. The change a percentage makes is rounded away from zero, so every modifier changes a stat by at least 1. A percentage of a stat of 0 leaves it at 0. Stats do not go below 0
+- [x] Changed stats count right away, e.g. a speed change counts toward the turn order as soon as it is applied
+- [x] Damage modifiers apply to the damage of skills (see the damage formula above)
+- [x] A skill's status effects are applied after its damage, to every unit hit that survives. Using a skill that applies a status effect goes through the same command as attacks; the answer lists the applied status effects
+- [x] A skill that only targets the caster also uses its attack mode: the caster's tile is the only valid target, and clicking the unit (or its tile) uses the skill
+- [x] Living units with active status effects have a small golden gem floating above their sprite. A glyph per status effect may come later
+- Status effects are not shown in the turn order bar for now. The upcoming turns it shows account for status effects running out by their durations, but not for charges being used up
+
+Status effects in use (placeholder values):
+- Aim (archer): damage +150 %, 1 charge, consumed by `DealingDamage`, broken by `Move` and `TakingDamage`. The Aim skill applies it without a duration
+- Killer Instinct (rogue): speed and strength +20 %, 1 charge, no consume or break conditions. The Killer Instinct skill applies it with a duration of 2
+
 ## To try: action points (Divinity-inspired)
 Limited to moving and attacking at first, so it stays easy to change.
 - AP per turn: 4 (placeholder)
@@ -88,7 +114,7 @@ Limited to moving and attacking at first, so it stays easy to change.
 Keep the cost rules in one place so they are easy to swap.
 
 ## Prep skills and passives (idea)
-Replace luck with choices. Example: an archer uses "Aim: head" first, and the next attack gets a bonus effect. Alternatively, just attack normally twice. For this skill, moving breaks the aim.
+Replace luck with choices (Aim is the first one in use, see "Status effects" above). Example: an archer uses "Aim: head" first, and the next attack gets a bonus effect. Alternatively, just attack normally twice. For this skill, moving breaks the aim.
 
 Balance through AP cost: a unit that has moved will not have enough AP left to use both the aim and the attack. So the aim is effectively a stationary action, unless the player finds a way to give the unit more AP.
 

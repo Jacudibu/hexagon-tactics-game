@@ -55,14 +55,19 @@ fn rise_at(age: f32) -> Option<f32> {
     (age < DURATION).then(|| RISE * (age / DURATION).max(0.0))
 }
 
-/// Spawns a damage number over every unit a skill hit, hidden until it is positioned on the screen.
+/// Spawns a damage number over every unit a skill dealt damage to, hidden until it is positioned on the
+/// screen.
 fn spawn_damage_numbers(
     mut commands: Commands,
     mut used: MessageReader<SkillUsed>,
     battle: Res<Battle>,
     map: Res<GameMap>,
 ) {
-    for hit in used.read().flat_map(|used| &used.hits) {
+    let damaging_hits = used
+        .read()
+        .flat_map(|used| &used.hits)
+        .filter(|hit| hit.damage > 0);
+    for hit in damaging_hits {
         let Some(hex) = battle.position(hit.unit) else {
             continue;
         };

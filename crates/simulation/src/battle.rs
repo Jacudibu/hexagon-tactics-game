@@ -1,13 +1,17 @@
 mod movement;
 mod skill_use;
+mod status_effects;
 mod timeline;
 
 use crate::pathfinding::{FindPathParams, Occupant, Occupants, find_path, reachable_tiles};
-use crate::{Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit};
+use crate::{
+    Condition, Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit,
+};
 use hexx::Hex;
 pub use movement::{MAX_FLUID_DEPTH, MOVEMENT_COST};
 use movement::{MovementCost, max_steps, movement_cost};
-pub use skill_use::{SkillError, SkillHit, SkillUse};
+pub use skill_use::{AppliedStatusEffect, SkillDefinitions, SkillError, SkillHit, SkillUse};
+pub use status_effects::ActiveStatusEffect;
 use std::fmt::{Display, Formatter};
 pub use timeline::{
     ACTION_POINTS_PER_TURN, CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, TURN_THRESHOLD, Turn,
@@ -29,11 +33,25 @@ pub const MAX_ENEMIES: u32 = 3;
 pub struct BattleUnitId(usize);
 
 /// A unit taking part in a battle.
+///
+/// Its stats in battle can differ from the unit's own: see [BattleUnit::stats].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BattleUnit {
     pub unit: Unit,
     /// The squad's units are on the player's team, the monsters on the enemy team.
     pub team: TeamId,
+    /// At most one of each status effect. They end with the battle.
+    status_effects: Vec<ActiveStatusEffect>,
+}
+
+impl BattleUnit {
+    fn new(unit: Unit, team: TeamId) -> Self {
+        Self {
+            unit,
+            team,
+            status_effects: Vec::new(),
+        }
+    }
 }
 
 /// Where a unit was placed.
@@ -130,7 +148,7 @@ impl Battle {
     }
 
     fn add_unit(&mut self, unit: Unit, team: TeamId) -> BattleUnitId {
-        self.units.push(BattleUnit { unit, team });
+        self.units.push(BattleUnit::new(unit, team));
         BattleUnitId(self.units.len() - 1)
     }
 
@@ -282,7 +300,8 @@ impl Battle {
     /// The units whose turns come next, starting with the active unit, without changing the battle.
     ///
     /// Assumes every unit ends its turn with the action points it has: the active unit with what it
-    /// has left, everyone else with all of theirs. A unit can appear more than once. Empty while placing.
+    /// has left, everyone else with all of theirs, and that status effects only run out by their
+    /// durations. A unit can appear more than once. Empty while placing.
     #[must_use]
     pub fn upcoming_turns(&self, count: usize) -> Vec<BattleUnitId> {
         self.timeline
@@ -294,8 +313,15 @@ impl Battle {
     /// Ends the turn of the active unit `id` and starts the next unit's turn, which is returned.
     /// See [END_TURN_COST] and [CHARGE_PER_UNSPENT_ACTION_POINT] for what ending a turn costs.
     ///
+    /// The durations of the unit's status effects tick down before the next turn is picked, so a status
+    /// effect ending now no longer changes the turn order.
+    ///
     /// Nothing changes if ending fails.
     pub fn end_turn(&mut self, id: BattleUnitId) -> Result<Option<Turn>, TurnError> {
+        self.active_turn_mut(id)?;
+        if let Some(unit) = self.units.get_mut(id.0) {
+            unit.tick_status_effects();
+        }
         self.timeline
             .as_mut()
             .ok_or(TurnError::TurnsNotStarted)?
@@ -336,6 +362,7 @@ impl Battle {
     }
 
     /// Moves the active unit `id` to `to`, as planned by [Battle::plan_move], and spends what it costs.
+    /// Moving is a [Condition::Move] for the unit's status effects.
     ///
     /// Nothing changes if moving fails.
     pub fn move_unit(
@@ -357,6 +384,9 @@ impl Battle {
         {
             placement.hex = to;
         }
+        if let Some(unit) = self.units.get_mut(id.0) {
+            unit.trigger(Condition::Move);
+        }
         Ok(unit_move)
     }
 
@@ -371,7 +401,7 @@ impl Battle {
         let path = find_path(map, from, to, path_params(unit, u32::MAX, &occupants))
             .filter(|path| path.steps() > 0)
             .ok_or(MoveError::Unreachable)?;
-        let cost = movement_cost(&turn, unit.unit.stats.movement, path.steps())
+        let cost = movement_cost(&turn, unit.stats().movement, path.steps())
             .ok_or(MoveError::NotEnoughActionPoints)?;
 
         let unit_move = UnitMove {
@@ -388,7 +418,7 @@ impl Battle {
         let Ok((turn, from, unit)) = self.mover(id) else {
             return Vec::new();
         };
-        let movement = unit.unit.stats.movement;
+        let movement = unit.stats().movement;
         let occupants = self.occupants_for(id);
         let params = path_params(unit, max_steps(&turn, movement), &occupants);
 
@@ -459,7 +489,7 @@ fn path_params<'a>(
 ) -> FindPathParams<'a> {
     FindPathParams {
         max_distance,
-        max_jump: unit.unit.stats.jump,
+        max_jump: unit.stats().jump,
         max_fluid_height: MAX_FLUID_DEPTH,
         occupants,
     }
@@ -597,15 +627,17 @@ mod tests {
     use super::{
         ACTION_POINTS_PER_TURN, Battle, BattlePhase, BattleStartError, BattleUnitId, ENEMY_MONSTER,
         MAX_ENEMIES, MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError, ReachableTile,
-        SkillError, SkillHit, StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
+        SkillDefinitions, SkillError, SkillHit, StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
     };
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
         BaseStats, Definitions, GameMap, Hex, HexagonalMap, Id, Monster, SeededRandom, Skill,
-        SpawnSide, SpawnTiles, TargetShape, TeamId, TileData, Unit, UnitKind, generate_unit,
+        SkillEffect, SpawnSide, SpawnTiles, StatusEffect, TargetShape, TeamId, TileData, Unit,
+        UnitKind, generate_unit,
     };
     use pretty_assertions::assert_eq;
+    use std::sync::LazyLock;
 
     fn hexes(coordinates: &[(i32, i32)]) -> Vec<Hex> {
         coordinates.iter().map(|(x, y)| Hex::new(*x, *y)).collect()
@@ -615,7 +647,7 @@ mod tests {
         SpawnTiles::new(hexes(player), hexes(enemy)).unwrap()
     }
 
-    fn map(spawn_positions: Vec<SpawnTiles>) -> GameMap {
+    pub(super) fn map(spawn_positions: Vec<SpawnTiles>) -> GameMap {
         GameMap {
             radius: 5,
             tiles: HexagonalMap::new(Hex::ZERO, 5, |_| TileData {
@@ -1228,7 +1260,7 @@ mod tests {
     /// A battle whose turns started, with one enemy on the first enemy position and the squad units
     /// placed on the player positions in order, on `map`. Every unit has a movement of 3 and a jump of 1.
     /// The first squad unit is the fastest and takes the first turn; it is returned along with the battle.
-    fn moving_battle(
+    pub(super) fn moving_battle(
         map: &mut GameMap,
         player: &[(i32, i32)],
         enemy: &[(i32, i32)],
@@ -1487,14 +1519,30 @@ mod tests {
         }));
     }
 
-    const MELEE: Id<Skill> = Id::from_name("Melee Attack");
+    /// No status effects, for skills applying none.
+    static NO_STATUS_EFFECTS: LazyLock<Definitions<StatusEffect>> =
+        LazyLock::new(Definitions::default);
+
+    /// What using `skills` needs, if none of them applies a status effect.
+    pub(super) fn without_status_effects(skills: &Definitions<Skill>) -> SkillDefinitions<'_> {
+        SkillDefinitions {
+            skills,
+            status_effects: &NO_STATUS_EFFECTS,
+        }
+    }
+
+    pub(super) const MELEE: Id<Skill> = Id::from_name("Melee Attack");
     const RANGED: Id<Skill> = Id::from_name("Ranged Attack");
     /// Hits allies only.
     const ALLY_BONK: Id<Skill> = Id::from_name("Ally Bonk");
     /// Hits the caster only.
     const SELF_BONK: Id<Skill> = Id::from_name("Self Bonk");
 
-    fn skill(name: &str, range: (u8, u8), targets: (bool, bool, bool)) -> (Id<Skill>, Skill) {
+    pub(super) fn skill(
+        name: &str,
+        range: (u8, u8),
+        targets: (bool, bool, bool),
+    ) -> (Id<Skill>, Skill) {
         let (can_target_enemies, can_target_allies, can_target_self) = targets;
         (
             Id::from_name(name),
@@ -1508,13 +1556,13 @@ mod tests {
                 can_target_allies,
                 can_target_self,
                 target_shape: TargetShape::Tile,
-                damage_percent: 100,
+                effects: vec![SkillEffect::Damage { percent: 100 }],
             },
         )
     }
 
     /// Melee and ranged attacks on enemies, and bonks on allies or the caster, each for 2 AP.
-    fn skills() -> Definitions<Skill> {
+    pub(super) fn skills() -> Definitions<Skill> {
         Definitions::from_iter([
             skill("Melee Attack", (1, 1), (true, false, false)),
             skill("Ranged Attack", (2, 4), (true, false, false)),
@@ -1525,7 +1573,7 @@ mod tests {
 
     /// A [moving_battle] whose units know every skill of [skills], have 100 health, a base attack of 3
     /// and a strength of 2.
-    fn attack_battle(
+    pub(super) fn attack_battle(
         map: &mut GameMap,
         player: &[(i32, i32)],
         enemy: &[(i32, i32)],
@@ -1542,7 +1590,7 @@ mod tests {
         (battle, unit)
     }
 
-    fn health(battle: &Battle, id: BattleUnitId) -> u32 {
+    pub(super) fn health(battle: &Battle, id: BattleUnitId) -> u32 {
         battle.unit(id).unwrap().unit.current_health
     }
 
@@ -1655,7 +1703,13 @@ mod tests {
         let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
         battle.units[enemy.0].unit.current_health = 1;
         battle
-            .use_skill(&map, unit, MELEE, &skills, Hex::new(0, 1))
+            .use_skill(
+                &map,
+                unit,
+                MELEE,
+                without_status_effects(&skills),
+                Hex::new(0, 1),
+            )
             .unwrap();
 
         assert_eq!(
@@ -1683,7 +1737,13 @@ mod tests {
         let (mut battle, active) = attack_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 1)]);
         let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
 
-        let result = battle.use_skill(&map, enemy, MELEE, &skills(), Hex::new(0, 0));
+        let result = battle.use_skill(
+            &map,
+            enemy,
+            MELEE,
+            without_status_effects(&skills()),
+            Hex::new(0, 0),
+        );
 
         assert_eq!(
             Err(SkillError::NotItsTurn(TurnError::NotTheActiveUnit(active))),
@@ -1702,7 +1762,13 @@ mod tests {
 
         assert_eq!(
             Err(SkillError::NotItsTurn(TurnError::TurnsNotStarted)),
-            battle.use_skill(&map, unit, MELEE, &skills(), Hex::new(0, 1))
+            battle.use_skill(
+                &map,
+                unit,
+                MELEE,
+                without_status_effects(&skills()),
+                Hex::new(0, 1)
+            )
         );
     }
 
@@ -1713,13 +1779,25 @@ mod tests {
         let skills = skills();
 
         let first = battle
-            .use_skill(&map, unit, MELEE, &skills, Hex::new(0, 1))
+            .use_skill(
+                &map,
+                unit,
+                MELEE,
+                without_status_effects(&skills),
+                Hex::new(0, 1),
+            )
             .unwrap();
         assert_eq!(2, first.action_points);
         assert_eq!(ACTION_POINTS_PER_TURN - 2, turn(&battle).action_points);
 
         battle
-            .use_skill(&map, unit, MELEE, &skills, Hex::new(0, 1))
+            .use_skill(
+                &map,
+                unit,
+                MELEE,
+                without_status_effects(&skills),
+                Hex::new(0, 1),
+            )
             .unwrap();
         assert_eq!(ACTION_POINTS_PER_TURN - 4, turn(&battle).action_points);
     }
@@ -1737,7 +1815,13 @@ mod tests {
             .unwrap()
             .action_points = 1;
 
-        let result = battle.use_skill(&map, unit, MELEE, &skills(), Hex::new(0, 1));
+        let result = battle.use_skill(
+            &map,
+            unit,
+            MELEE,
+            without_status_effects(&skills()),
+            Hex::new(0, 1),
+        );
 
         assert_eq!(Err(SkillError::NotEnoughActionPoints), result);
         assert_eq!(1, turn(&battle).action_points);
@@ -1751,7 +1835,13 @@ mod tests {
         let enemy = battle.unit_at(Hex::new(0, 3)).unwrap();
 
         let skill_use = battle
-            .use_skill(&map, unit, RANGED, &skills(), Hex::new(0, 3))
+            .use_skill(
+                &map,
+                unit,
+                RANGED,
+                without_status_effects(&skills()),
+                Hex::new(0, 3),
+            )
             .unwrap();
 
         assert_eq!(RANGED, skill_use.skill);
@@ -1775,7 +1865,13 @@ mod tests {
         battle.units[enemy.0].unit.current_health = 4;
 
         let skill_use = battle
-            .use_skill(&map, unit, MELEE, &skills(), Hex::new(0, 1))
+            .use_skill(
+                &map,
+                unit,
+                MELEE,
+                without_status_effects(&skills()),
+                Hex::new(0, 1),
+            )
             .unwrap();
 
         // The damage dealt is not capped at the health the unit had.
@@ -1804,7 +1900,13 @@ mod tests {
         battle.units[unit.0].unit.current_health = 1;
 
         battle
-            .use_skill(&map, unit, SELF_BONK, &skills(), Hex::new(0, 0))
+            .use_skill(
+                &map,
+                unit,
+                SELF_BONK,
+                without_status_effects(&skills()),
+                Hex::new(0, 0),
+            )
             .unwrap();
 
         assert!(!battle.is_alive(unit));
@@ -1819,7 +1921,13 @@ mod tests {
         let ally = squad_ids(&battle)[1];
         battle.units[ally.0].unit.current_health = 1;
         battle
-            .use_skill(&map, unit, ALLY_BONK, &skills(), Hex::new(1, 0))
+            .use_skill(
+                &map,
+                unit,
+                ALLY_BONK,
+                without_status_effects(&skills()),
+                Hex::new(1, 0),
+            )
             .unwrap();
         assert!(!battle.is_alive(ally));
 
@@ -1984,7 +2092,13 @@ mod tests {
         battle.units[next.0].unit.current_health = 4;
 
         let skill_use = battle
-            .use_skill(&map, caster, ALLY_BLAST, &blast_skills(), BLAST_CENTER)
+            .use_skill(
+                &map,
+                caster,
+                ALLY_BLAST,
+                without_status_effects(&blast_skills()),
+                BLAST_CENTER,
+            )
             .unwrap();
 
         // Base attack 3 + strength 2 = 5 in the center, 67 % of 5 = 3.35 one step away, rounded up.
@@ -2023,12 +2137,24 @@ mod tests {
         let skills = blast_skills();
         battle.units[next.0].unit.current_health = 1;
         battle
-            .use_skill(&map, caster, ENEMY_BLAST, &skills, BLAST_CENTER)
+            .use_skill(
+                &map,
+                caster,
+                ENEMY_BLAST,
+                without_status_effects(&skills),
+                BLAST_CENTER,
+            )
             .unwrap();
         assert!(!battle.is_alive(next));
 
         let skill_use = battle
-            .use_skill(&map, caster, ENEMY_BLAST, &skills, BLAST_CENTER)
+            .use_skill(
+                &map,
+                caster,
+                ENEMY_BLAST,
+                without_status_effects(&skills),
+                BLAST_CENTER,
+            )
             .unwrap();
 
         assert_eq!(vec![center], hit_units(&skill_use.hits));

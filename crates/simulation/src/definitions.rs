@@ -108,8 +108,93 @@ pub struct Skill {
     pub can_target_self: bool,
     /// Which tiles around the target tile the skill covers.
     pub target_shape: TargetShape,
-    /// How much of the caster's attack damage the skill deals, in percent.
-    pub damage_percent: u16,
+    /// What the skill does to every unit it hits, in this order.
+    pub effects: Vec<SkillEffect>,
+}
+
+impl Skill {
+    /// How much of the caster's attack damage the skill deals, in percent: the sum of its
+    /// [SkillEffect::Damage] effects, or `None` if it deals no damage.
+    #[must_use]
+    pub fn damage_percent(&self) -> Option<u16> {
+        self.effects
+            .iter()
+            .filter_map(|effect| match effect {
+                SkillEffect::Damage { percent } => Some(*percent),
+                SkillEffect::ApplyStatusEffect { .. } => None,
+            })
+            .reduce(u16::saturating_add)
+    }
+
+    /// The status effects the skill applies to every unit it hits, with their durations.
+    pub fn applied_status_effects(
+        &self,
+    ) -> impl Iterator<Item = (Id<StatusEffect>, Option<u8>)> + '_ {
+        self.effects.iter().filter_map(|effect| match effect {
+            SkillEffect::Damage { .. } => None,
+            SkillEffect::ApplyStatusEffect {
+                status_effect,
+                duration,
+            } => Some((*status_effect, *duration)),
+        })
+    }
+}
+
+/// Something a [Skill] does to a unit it hits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillEffect {
+    /// Deals `percent` of the caster's attack damage.
+    Damage { percent: u16 },
+    /// Applies a status effect for `duration` turns of the unit hit, or for the rest of the battle if
+    /// `None`. See [StatusEffect] for how long it lasts otherwise.
+    ApplyStatusEffect {
+        status_effect: Id<StatusEffect>,
+        duration: Option<u8>,
+    },
+}
+
+/// Changes a unit's stats or damage for a while, such as a prep skill's bonus. Status effects can be
+/// positive or negative.
+///
+/// A status effect has charges. A [Condition] it is consumed by removes one charge, a condition it is
+/// broken by removes all of them, and it ends without charges.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusEffect {
+    pub name: String,
+    pub description: String,
+    pub modifiers: Modifiers,
+    /// How many charges the status effect starts with.
+    pub charges: u8,
+    /// What removes one charge.
+    pub consumed_by: Vec<Condition>,
+    /// What removes all charges.
+    pub broken_by: Vec<Condition>,
+}
+
+/// How a status effect changes a unit's stats and the damage it deals.
+///
+/// Flat modifiers are added to the unit's stats first, then percentage modifiers are applied. See the
+/// battle's status effects for the rounding.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modifiers {
+    /// Added to the unit's stats.
+    pub flat: BaseStats,
+    /// Applied to the unit's stats, in percent: 20 raises a stat by 20 %.
+    pub percent: BaseStats,
+    /// Applied to the damage the unit deals, in percent: 150 raises it by 150 %.
+    pub damage_percent: i32,
+}
+
+/// Something happening to a unit in battle, which can consume or break its status effects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Condition {
+    /// The unit moves.
+    Move,
+    /// The unit loses health to a skill.
+    TakingDamage,
+    /// The unit deals damage with a skill.
+    DealingDamage,
 }
 
 /// Which tiles a skill covers around the tile it is used on.
