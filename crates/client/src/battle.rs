@@ -776,7 +776,6 @@ mod tests {
         let unit = battle.active_turn().unwrap().unit;
         let target = enemy_positions(&app)[0];
         let enemy = battle.unit_at(target).unwrap();
-        let health = battle.unit(enemy).unwrap().unit.current_health;
 
         app.world_mut().write_message(UseSkillCommand {
             unit,
@@ -792,8 +791,8 @@ mod tests {
         assert_eq!(target, used.target);
         assert_eq!(2, used.action_points);
         assert_eq!(enemy, used.hits[0].unit);
-        // The slimes of the test have 1 health.
-        assert_eq!(health, used.hits[0].damage);
+        // Base attack 1 + strength 3 of the test's knights, against the slimes' 1 health.
+        assert_eq!(4, used.hits[0].damage);
         assert!(used.hits[0].died);
         assert!(!app.world().resource::<Battle>().is_alive(enemy));
     }

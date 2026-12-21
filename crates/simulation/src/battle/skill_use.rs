@@ -64,7 +64,7 @@ fn in_range(skill: &Skill, distance: u32) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SkillHit {
     pub unit: BattleUnitId,
-    /// The health the unit loses. At most the health it had.
+    /// The damage dealt to the unit. It loses as much health, down to 0.
     pub damage: u32,
     /// Whether the unit dies of the hit.
     pub died: bool,
@@ -160,12 +160,11 @@ impl Battle {
             .unit(id)
             .zip(self.unit(target_unit))
             .ok_or(SkillError::NoTarget)?;
-        let health = hit.unit.current_health;
-        let damage = attack_damage(&caster.unit).min(health);
+        let damage = attack_damage(&caster.unit);
         let hits = vec![SkillHit {
             unit: target_unit,
             damage,
-            died: damage == health,
+            died: damage >= hit.unit.current_health,
         }];
 
         Ok(SkillUse {

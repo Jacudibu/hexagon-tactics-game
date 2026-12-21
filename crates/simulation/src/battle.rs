@@ -1768,11 +1768,11 @@ mod tests {
             .use_skill(unit, MELEE, &skills(), Hex::new(0, 1))
             .unwrap();
 
-        // The damage is capped at the health the unit had.
+        // The damage dealt is not capped at the health the unit had.
         assert_eq!(
             vec![SkillHit {
                 unit: enemy,
-                damage: 4,
+                damage: 5,
                 died: true
             }],
             skill_use.hits
