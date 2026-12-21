@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::battle::unit_sprites::{UnitEntity, world_position};
+use crate::battle::unit_sprites::{UnitEntities, world_position};
 use crate::battle::{BattleSystems, UnitMoved};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -63,10 +63,10 @@ pub(super) fn start_move_animations(
     mut commands: Commands,
     mut moved: MessageReader<UnitMoved>,
     map: Res<GameMap>,
-    units: Query<(Entity, &UnitEntity)>,
+    units: Res<UnitEntities>,
 ) {
     for moved in moved.read() {
-        let Some((entity, _)) = units.iter().find(|(_, unit)| unit.unit == moved.unit) else {
+        let Some(entity) = units.get(moved.unit) else {
             continue;
         };
         let points = moved

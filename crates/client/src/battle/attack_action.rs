@@ -206,13 +206,13 @@ fn remove_targeted(mut commands: Commands, targeted: Query<Entity, With<Targeted
 #[cfg(test)]
 mod tests {
     use super::{AttackActionPlugin, Targeted};
-    use crate::battle::SkillUsed;
     use crate::battle::move_animation::MoveAnimationPlugin;
     use crate::battle::test_support::{
         AIM, AIM_EFFECT, FIREBALL, MELEE_ATTACK, enemy_positions, turns_app,
     };
     use crate::battle::unit_actions::SelectedUnitAction;
     use crate::battle::unit_sprites::UnitEntity;
+    use crate::battle::{SkillUsed, StatusEffectApplied};
     use crate::map::{AttackHighlights, AttackShade, CursorOnTile, OnTileClicked};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
@@ -501,8 +501,13 @@ mod tests {
         let used = app.world().resource::<Messages<SkillUsed>>();
         let used = used.iter_current_update_messages().next().unwrap();
         assert_eq!(AIM, used.skill);
-        assert_eq!(unit, used.status_effects[0].unit);
-        assert_eq!(AIM_EFFECT, used.status_effects[0].status_effect);
+        let applied = app.world().resource::<Messages<StatusEffectApplied>>();
+        let applied: Vec<_> = applied.iter_current_update_messages().copied().collect();
+        assert_eq!(1, applied.len());
+        assert_eq!(unit, applied[0].unit);
+        assert_eq!(AIM_EFFECT, applied[0].status_effect);
+        // Aim lasts until its charge is used.
+        assert_eq!(None, applied[0].duration);
         let battle = app.world().resource::<Battle>();
         assert_eq!(
             AIM_EFFECT,

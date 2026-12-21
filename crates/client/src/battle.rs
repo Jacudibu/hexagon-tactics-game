@@ -32,11 +32,13 @@ use crate::data::{
     EncounterManifest, MonsterManifest, SkillManifest, StatusEffectManifest, UnitDataManifests,
 };
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
+use bevy::ecs::schedule::SystemCondition;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use simulation::{
     AiCommand, AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId,
-    EnemyDefinitions, ExperienceGain, GameMap, Hex, Id, Run, RunStage, Skill, SkillDefinitions,
-    SkillHit, TeamId, TeamOwner, Turn,
+    EndedStatusEffect, EnemyDefinitions, ExperienceGain, GameMap, Hex, Id, Run, RunStage, Skill,
+    SkillDefinitions, SkillHit, StatusEffect, TeamId, TeamOwner, Turn,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -44,7 +46,8 @@ use std::time::Duration;
 /// A battle, from loading its map to its end.
 ///
 /// 1. [StartBattleCommand] opens [AppState::Battle] and loads the battle map
-/// 2. Once the map is ready, the [Battle] starts with the enemies placed, or the game returns to the main menu
+/// 2. Once the map is ready, the [Battle] starts with the enemies placed, reported by [BattleStarted], or the
+///    game returns to the main menu
 /// 3. [PlaceUnitCommand] places a squad unit, answered by [UnitPlaced]
 /// 4. [RemoveUnitCommand] takes a placed squad unit off the map again, answered by [UnitRemoved]
 /// 5. Once every squad unit is placed, [StartTurnsCommand] ends the placement and starts the turns,
@@ -69,6 +72,9 @@ use std::time::Duration;
 ///     there, the next battle starts with a [StartBattleCommand] again.
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
+///
+/// The presentation follows the [Battle] through these result messages only, never by watching the
+/// [Battle] change: each result tells which units it concerns, so only those are updated.
 pub struct BattlePlugin;
 impl Plugin for BattlePlugin {
     fn build(&self, app: &mut App) {
@@ -107,6 +113,7 @@ impl Plugin for BattleCommandsPlugin {
                 .after(TilePickingSystems),
         );
         app.add_message::<StartBattleCommand>();
+        app.add_message::<BattleStarted>();
         app.add_message::<PlaceUnitCommand>();
         app.add_message::<UnitPlaced>();
         app.add_message::<RemoveUnitCommand>();
@@ -119,6 +126,8 @@ impl Plugin for BattleCommandsPlugin {
         app.add_message::<UnitMoved>();
         app.add_message::<UseSkillCommand>();
         app.add_message::<SkillUsed>();
+        app.add_message::<StatusEffectApplied>();
+        app.add_message::<StatusEffectEnded>();
         app.add_message::<BattleEnded>();
         app.add_message::<EndRunCommand>();
         app.add_message::<RunEnded>();
@@ -178,7 +187,7 @@ enum BattleSystems {
     Input,
     /// Commands change the [Battle].
     Commands,
-    /// Unit entities are spawned, moved and despawned to match the [Battle].
+    /// Unit entities are spawned, moved and despawned as the result messages report.
     UnitEntities,
     /// Units are hovered and selected.
     Selection,
@@ -187,6 +196,35 @@ enum BattleSystems {
 /// Whether a [Battle] is going on and in `phase`.
 fn in_battle_phase(phase: BattlePhase) -> impl FnMut(Option<Res<Battle>>) -> bool + Clone {
     move |battle| battle.is_some_and(|battle| battle.phase() == phase)
+}
+
+/// Run condition: a result message reports a change to whose turn it is, where the active unit stands or
+/// the turn order. Moves and skill uses count, as they spend the action points the turn order is forecast
+/// with, and a skill use can kill units or end the battle.
+pub(super) fn turns_may_have_changed() -> impl SystemCondition<()> {
+    on_message::<TurnsStarted>
+        .or_eager(on_message::<TurnEnded>)
+        .or_eager(on_message::<UnitMoved>)
+        .or_eager(on_message::<SkillUsed>)
+}
+
+/// Whether a result message reports a change to a unit's health or status effects, including the charges
+/// and turns they have left, which change without the status effect ending.
+#[derive(SystemParam)]
+pub(super) struct UnitsChanged<'w, 's> {
+    moved: MessageReader<'w, 's, UnitMoved>,
+    used: MessageReader<'w, 's, SkillUsed>,
+    ended: MessageReader<'w, 's, TurnEnded>,
+}
+
+impl UnitsChanged<'_, '_> {
+    /// Reads every message, so none of them counts again in a later frame.
+    pub(super) fn any(&mut self) -> bool {
+        let moved = self.moved.read().count() > 0;
+        let used = self.used.read().count() > 0;
+        let ended = self.ended.read().count() > 0;
+        moved || used || ended
+    }
 }
 
 /// The active unit's turn, if the player controls it.
@@ -205,6 +243,10 @@ const TEST_MAP: [&str; 3] = ["assets", "maps", "test.map.ron"];
 /// and no reward is waiting.
 #[derive(Message, Clone, Copy)]
 pub struct StartBattleCommand;
+
+/// Sent once the [Battle] has started on the loaded map, with the enemies already placed.
+#[derive(Message, Clone, Copy)]
+pub struct BattleStarted;
 
 /// Send this [Message] to place the squad unit `unit` on the tile at `hex`.
 #[derive(Message, Clone, Copy)]
@@ -252,6 +294,7 @@ pub struct EndTurnCommand {
 }
 
 /// Sent after an [EndTurnCommand] ended the turn of `unit`, with the unit whose turn starts next.
+/// A [StatusEffectEnded] follows for every status effect of `unit` that ran out of turns.
 #[derive(Message, Clone, Copy)]
 pub struct TurnEnded {
     #[cfg_attr(
@@ -270,7 +313,8 @@ pub struct MoveUnitCommand {
 }
 
 /// Sent after a [MoveUnitCommand] moved `unit` along `path`, which runs from the tile it stood on to
-/// the one it stands on now, spending `action_points`.
+/// the one it stands on now, spending `action_points`. A [StatusEffectEnded] follows for every status
+/// effect moving ended.
 #[derive(Message, Clone)]
 pub struct UnitMoved {
     pub unit: BattleUnitId,
@@ -292,8 +336,10 @@ pub struct UseSkillCommand {
 }
 
 /// Sent after a [UseSkillCommand] had `unit` use `skill` on the tile at `target`, spending
-/// `action_points`. `hits` tells the damage dealt to every unit hit and whether it died,
-/// `status_effects` the status effects applied.
+/// `action_points`. `hits` tells the damage dealt to every unit hit and whether it died.
+///
+/// A [StatusEffectEnded] follows for every status effect that taking and dealing the damage ended, then a
+/// [StatusEffectApplied] for every status effect the skill applied, in that order, as the skill does it.
 #[derive(Message, Clone)]
 pub struct SkillUsed {
     #[cfg_attr(
@@ -317,17 +363,68 @@ pub struct SkillUsed {
     )]
     pub action_points: u32,
     pub hits: Vec<SkillHit>,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "part of the result, nothing needs it yet")
-    )]
-    pub status_effects: Vec<AppliedStatusEffect>,
     /// How the battle ended, if this use of the skill decided it, or `None` if the battle goes on.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "part of the result, BattleEnded follows it")
     )]
     pub outcome: Option<BattleOutcome>,
+}
+
+/// Sent after the result of an action, such as [SkillUsed], for every status effect it applied to a unit.
+/// An existing instance of the same status effect is replaced.
+#[derive(Message, Clone, Copy)]
+pub struct StatusEffectApplied {
+    pub unit: BattleUnitId,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub status_effect: Id<StatusEffect>,
+    /// The turns of the unit it lasts, or `None` if it lasts until it runs out of charges.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub duration: Option<u8>,
+}
+
+/// Sent after the result of an action, such as [UnitMoved], [SkillUsed] or [TurnEnded], for every status
+/// effect of a unit that it ended: broken, out of charges or out of turns.
+#[derive(Message, Clone, Copy)]
+pub struct StatusEffectEnded {
+    pub unit: BattleUnitId,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub status_effect: Id<StatusEffect>,
+}
+
+/// Writes [StatusEffectApplied] and [StatusEffectEnded] for the results of the commands.
+#[derive(SystemParam)]
+struct StatusEffectWriters<'w> {
+    applied: MessageWriter<'w, StatusEffectApplied>,
+    ended: MessageWriter<'w, StatusEffectEnded>,
+}
+
+impl StatusEffectWriters<'_> {
+    fn applied(&mut self, applied: Vec<AppliedStatusEffect>) {
+        self.applied
+            .write_batch(applied.into_iter().map(|applied| StatusEffectApplied {
+                unit: applied.unit,
+                status_effect: applied.status_effect,
+                duration: applied.duration,
+            }));
+    }
+
+    fn ended(&mut self, ended: Vec<EndedStatusEffect>) {
+        self.ended
+            .write_batch(ended.into_iter().map(|ended| StatusEffectEnded {
+                unit: ended.unit,
+                status_effect: ended.status_effect,
+            }));
+    }
 }
 
 /// Sent once the battle has ended, right after the result of the command that decided it.
@@ -395,6 +492,7 @@ fn start_battle(
     monsters: Res<MonsterManifest>,
     encounters: Res<EncounterManifest>,
     mut unload_map: MessageWriter<UnloadMapCommand>,
+    mut started: MessageWriter<BattleStarted>,
 ) {
     let enemies = EnemyDefinitions {
         encounters: &encounters.definitions,
@@ -413,6 +511,7 @@ fn start_battle(
                 levels.join(", ")
             );
             commands.insert_resource(battle);
+            started.write(BattleStarted);
         }
         Err(error) => {
             error!("Could not start the battle: {error}");
@@ -482,14 +581,16 @@ fn end_turn_command_listener(
     mut messages: MessageReader<EndTurnCommand>,
     mut battle: ResMut<Battle>,
     mut ended: MessageWriter<TurnEnded>,
+    mut status_effects: StatusEffectWriters,
 ) {
     for command in messages.read() {
         match battle.end_turn(command.unit) {
-            Ok(next) => {
+            Ok(turn_end) => {
                 ended.write(TurnEnded {
                     unit: command.unit,
-                    next: next.map(|turn| turn.unit),
+                    next: turn_end.next.map(|turn| turn.unit),
                 });
+                status_effects.ended(turn_end.ended_status_effects);
             }
             Err(error) => warn!("Could not end the turn of unit {:?}: {error}", command.unit),
         }
@@ -501,6 +602,7 @@ fn move_unit_command_listener(
     mut battle: ResMut<Battle>,
     map: Res<GameMap>,
     mut moved: MessageWriter<UnitMoved>,
+    mut status_effects: StatusEffectWriters,
 ) {
     for command in messages.read() {
         match battle.move_unit(&map, command.unit, command.to) {
@@ -510,6 +612,7 @@ fn move_unit_command_listener(
                     path: unit_move.path,
                     action_points: unit_move.action_points,
                 });
+                status_effects.ended(unit_move.ended_status_effects);
             }
             Err(error) => warn!(
                 "Could not move unit {:?} to {:?}: {error}",
@@ -519,6 +622,7 @@ fn move_unit_command_listener(
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "a Bevy system")]
 fn use_skill_command_listener(
     mut messages: MessageReader<UseSkillCommand>,
     mut battle: ResMut<Battle>,
@@ -526,6 +630,7 @@ fn use_skill_command_listener(
     skills: Res<SkillManifest>,
     status_effects: Res<StatusEffectManifest>,
     mut used: MessageWriter<SkillUsed>,
+    mut status_effect_writers: StatusEffectWriters,
     mut ended: MessageWriter<BattleEnded>,
 ) {
     let definitions = SkillDefinitions {
@@ -547,9 +652,10 @@ fn use_skill_command_listener(
                     target: skill_use.target,
                     action_points: skill_use.action_points,
                     hits: skill_use.hits,
-                    status_effects: skill_use.status_effects,
                     outcome: skill_use.outcome,
                 });
+                status_effect_writers.ended(skill_use.ended_status_effects);
+                status_effect_writers.applied(skill_use.status_effects);
                 if let Some(outcome) = skill_use.outcome {
                     info!("The battle has ended: {outcome:?}");
                     ended.write(BattleEnded { outcome });

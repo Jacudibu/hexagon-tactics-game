@@ -2,7 +2,7 @@ use crate::AppState;
 use crate::battle::move_animation::UnitsMoving;
 use crate::battle::unit_actions::SelectedUnitAction;
 use crate::battle::unit_stat_popups::SCREEN_MARGIN;
-use crate::battle::{BattleSystems, EndTurnCommand, players_turn};
+use crate::battle::{BattleSystems, EndTurnCommand, players_turn, turns_may_have_changed};
 use crate::data::SkillManifest;
 use crate::map::ActiveUnitHighlights;
 use bevy::feathers::constants::{fonts, size};
@@ -29,7 +29,8 @@ impl Plugin for TurnUiPlugin {
         app.add_systems(
             Update,
             update_active_unit_highlight
-                .run_if(resource_exists_and_changed::<Battle>)
+                .run_if(turns_may_have_changed())
+                .run_if(resource_exists::<Battle>)
                 .run_if(in_state(AppState::Battle))
                 .after(BattleSystems::Commands),
         );
@@ -306,21 +307,21 @@ mod tests {
     use super::{
         SkillButton, end_turn, toggle_attack_mode, toggle_move_mode, update_active_unit_highlight,
     };
-    use crate::battle::BattleSystems;
     use crate::battle::test_support::{AIM, MELEE_ATTACK, ai_app, battle_app, turns_app};
     use crate::battle::unit_actions::SelectedUnitAction;
+    use crate::battle::{BattleSystems, MoveUnitCommand, turns_may_have_changed};
     use crate::battle::{EndTurnCommand, UseSkillCommand};
     use crate::map::ActiveUnitHighlights;
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use bevy::ui_widgets::Activate;
-    use simulation::{Battle, Hex, TeamOwner};
+    use simulation::{Battle, GameMap, Hex, TeamOwner};
 
     fn with_highlight(mut app: App) -> App {
         app.add_systems(
             Update,
             update_active_unit_highlight
-                .run_if(resource_exists_and_changed::<Battle>)
+                .run_if(turns_may_have_changed())
                 .after(BattleSystems::Commands),
         );
         app.update();
@@ -338,6 +339,19 @@ mod tests {
 
         let highlight = app.world().resource::<ActiveUnitHighlights>();
         assert_eq!(active_unit_tile(&app), highlight.tile);
+    }
+
+    #[test]
+    fn the_highlight_follows_the_active_unit_when_it_moves() {
+        let mut app = with_highlight(turns_app());
+        let battle = app.world().resource::<Battle>();
+        let unit = battle.active_turn().unwrap().unit;
+        let to = battle.reachable_tiles(app.world().resource::<GameMap>(), unit)[0].hex;
+
+        app.world_mut().write_message(MoveUnitCommand { unit, to });
+        app.update();
+
+        assert_eq!(to, app.world().resource::<ActiveUnitHighlights>().tile);
     }
 
     #[test]

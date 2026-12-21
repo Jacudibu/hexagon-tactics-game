@@ -1,26 +1,30 @@
 use crate::AppState;
-use crate::battle::BattleSystems;
 use crate::battle::attack_action::Targeted;
 use crate::battle::move_animation::{MoveAnimation, start_move_animations};
 use crate::battle::unit_selection::{Hovered, Selected};
+use crate::battle::{BattleStarted, BattleSystems, SkillUsed, UnitMoved, UnitPlaced, UnitRemoved};
 use crate::camera::MainCamera;
 use crate::data::{MonsterManifest, SpriteVisuals, UnitClassManifest, UnitVisuals};
 use crate::load::{ENEMY_SPAWN_COLOR, PLAYER_SPAWN_COLOR};
 use crate::map::{HEX_LAYOUT, TilePickingProxy, calculate_tile_height};
 use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
+use crate::sprite_picking::SpritePickable;
 use bevy::asset::AssetId;
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
+use bevy::ecs::world::DeferredWorld;
 use bevy::image::TextureAccessError;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension};
 use simulation::{Battle, BattleUnitId, GameMap, Hex, TeamId, Unit, UnitKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Shows every placed unit of the [Battle] as a billboard sprite standing on its tile, above a ring in
 /// the color of its team. Dead units switch to their dead sprite.
 ///
-/// Unit entities are spawned, moved and despawned to match the [Battle] whenever it changes.
+/// Unit entities are spawned, moved and despawned as the [Battle]'s result messages report.
 /// A sprite stands in for its unit's tile when picking, and is outlined while its unit is hovered, selected
 /// or [Targeted].
 pub(super) struct UnitSpritesPlugin;
@@ -28,11 +32,11 @@ impl Plugin for UnitSpritesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (create_sprite_mesh, create_team_rings));
         app.init_resource::<PaddedSpriteImages>();
+        app.init_resource::<UnitEntities>();
         app.add_systems(
             Update,
             (
-                sync_unit_entities
-                    .run_if(resource_exists_and_changed::<Battle>)
+                sync_unit_entities()
                     .in_set(BattleSystems::UnitEntities)
                     .after(start_move_animations),
                 (fit_sprites_to_images, face_camera)
@@ -61,18 +65,90 @@ const TEAM_RING_OUTER_RADIUS: f32 = 0.55;
 const TEAM_RING_HEIGHT: f32 = 0.015;
 
 /// A placed unit of the [Battle], standing on its tile. Its [TeamId] is a component next to it.
+///
+/// Immutable, so that [UnitEntities] stays in step with it: the component's hooks keep the index up to date.
 #[derive(Component, Debug)]
+#[component(immutable, on_insert = index_unit_entity, on_discard = unindex_unit_entity)]
 pub struct UnitEntity {
     pub unit: BattleUnitId,
+}
+
+/// The [UnitEntity] of every unit that has one, by its unit.
+#[derive(Resource, Default, Debug)]
+pub struct UnitEntities(HashMap<BattleUnitId, Entity>);
+
+impl UnitEntities {
+    /// The entity showing `unit`, if it has one.
+    #[must_use]
+    pub fn get(&self, unit: BattleUnitId) -> Option<Entity> {
+        self.0.get(&unit).copied()
+    }
+}
+
+/// Adds a [UnitEntity] to the [UnitEntities].
+fn index_unit_entity(mut world: DeferredWorld, context: HookContext) {
+    let Some(unit) = world
+        .entity(context.entity)
+        .get::<UnitEntity>()
+        .map(|unit_entity| unit_entity.unit)
+    else {
+        return;
+    };
+    let previous = world
+        .resource_mut::<UnitEntities>()
+        .0
+        .insert(unit, context.entity);
+    if let Some(previous) = previous
+        && previous != context.entity
+    {
+        error!(
+            "Unit {unit:?} is shown by both {previous:?} and {:?}",
+            context.entity
+        );
+    }
+}
+
+/// Takes a [UnitEntity] that is removed, replaced or despawned out of the [UnitEntities].
+fn unindex_unit_entity(mut world: DeferredWorld, context: HookContext) {
+    let Some(unit) = world
+        .entity(context.entity)
+        .get::<UnitEntity>()
+        .map(|unit_entity| unit_entity.unit)
+    else {
+        return;
+    };
+    let mut index = world.resource_mut::<UnitEntities>();
+    if index.get(unit) == Some(context.entity) {
+        index.0.remove(&unit);
+    }
 }
 
 /// A [UnitEntity] whose unit is dead, shown with its dead sprite.
 #[derive(Component, Debug)]
 pub struct Corpse;
 
-/// The sprite of a [UnitEntity], a child of it. Picking it counts as picking the unit's tile.
+/// The sprite of a [UnitEntity], a child of it. Picking it counts as picking the unit's tile, and only
+/// its drawn texels can be picked, see [SpritePickable].
+/// [SpriteOf] links it to its unit.
 #[derive(Component, Debug)]
 pub struct UnitSprite;
+
+/// Links a [UnitSprite] to the [UnitEntity] it shows. The unit finds its sprite through [UnitSpriteRef].
+#[derive(Component, Debug)]
+#[relationship(relationship_target = UnitSpriteRef)]
+pub struct SpriteOf(pub Entity);
+
+/// The [UnitSprite] of a [UnitEntity], kept up to date by [SpriteOf].
+#[derive(Component, Debug)]
+#[relationship_target(relationship = SpriteOf)]
+pub struct UnitSpriteRef(Entity);
+
+impl UnitSpriteRef {
+    #[must_use]
+    pub fn sprite(&self) -> Entity {
+        self.0
+    }
+}
 
 /// The ring under a [UnitSprite], in the color of its unit's team. A child of the [UnitEntity].
 #[derive(Component, Debug)]
@@ -149,83 +225,48 @@ fn create_team_rings(
     });
 }
 
-/// Unit entities, and whether they are walking along a path.
-type SyncedUnitEntities<'w, 's> = Query<
-    'w,
-    's,
+/// Spawns, moves and despawns unit entities as the result messages of the [Battle] report, and turns those
+/// of units that died into [Corpse]s. Each step only touches the units its message names, and sees the
+/// entities the steps before it spawned or despawned.
+fn sync_unit_entities() -> ScheduleConfigs<ScheduleSystem> {
     (
-        Entity,
-        &'static UnitEntity,
-        &'static mut Transform,
-        &'static Children,
-        Has<MoveAnimation>,
-        Has<Corpse>,
-        Has<Selected>,
-        Has<Hovered>,
-        Has<Targeted>,
-    ),
->;
+        spawn_unit_entities.run_if(on_message::<BattleStarted>.or_eager(on_message::<UnitPlaced>)),
+        despawn_removed_units.run_if(on_message::<UnitRemoved>),
+        move_unit_entities.run_if(on_message::<UnitMoved>),
+        turn_dead_units_into_corpses.run_if(on_message::<SkillUsed>),
+    )
+        .chain()
+        .run_if(resource_exists::<Battle>)
+        .into_configs()
+}
 
-/// Spawns, moves and despawns unit entities to match the [Battle], and turns those of dead units into
-/// [Corpse]s. A unit walking along a path is left where it is; it arrives at its tile by itself.
-fn sync_unit_entities(
+/// Spawns a unit entity for every unit placed at the start of the battle, and for every unit placed since.
+/// Units that are already dead are spawned as [Corpse]s.
+fn spawn_unit_entities(
     mut commands: Commands,
+    mut started: MessageReader<BattleStarted>,
+    mut placed: MessageReader<UnitPlaced>,
     battle: Res<Battle>,
     map: Res<GameMap>,
-    mut unit_entities: SyncedUnitEntities,
-    mut proxies: Query<&mut TilePickingProxy>,
-    sprites: Query<(), With<UnitSprite>>,
+    unit_entities: Res<UnitEntities>,
     assets: SpriteAssets,
 ) {
-    let mut shown = HashSet::new();
-    for (
-        entity,
-        unit_entity,
-        mut transform,
-        children,
-        walking,
-        corpse,
-        selected,
-        hovered,
-        targeted,
-    ) in &mut unit_entities
-    {
-        let Some(hex) = battle.position(unit_entity.unit) else {
-            commands.entity(entity).despawn();
+    let units: Vec<BattleUnitId> = if started.read().count() > 0 {
+        // The start covers every unit placed so far.
+        placed.clear();
+        battle.placed_units().map(|(unit, _)| unit).collect()
+    } else {
+        placed.read().map(|placed| placed.unit).collect()
+    };
+
+    for id in units {
+        if unit_entities.get(id).is_some() {
+            continue;
+        }
+        // A unit taken off the map again in the same frame needs no entity.
+        let Some(hex) = battle.position(id) else {
             continue;
         };
-        if !walking {
-            transform.translation = world_position(&map, hex);
-        }
-        for child in children {
-            if let Ok(mut proxy) = proxies.get_mut(*child) {
-                proxy.hex = hex;
-            }
-        }
-        shown.insert(unit_entity.unit);
-
-        if corpse || battle.is_alive(unit_entity.unit) {
-            continue;
-        }
-        commands.entity(entity).insert(Corpse);
-        let Some(visuals) = battle
-            .unit(unit_entity.unit)
-            .and_then(|unit| assets.visuals(&unit.unit))
-        else {
-            continue;
-        };
-        let outline = Outline::of(selected, hovered, targeted);
-        for child in children.iter().filter(|child| sprites.contains(*child)) {
-            commands
-                .entity(child)
-                .insert(sprite_components(&visuals.dead, outline));
-        }
-    }
-
-    for (id, hex) in battle.placed_units() {
-        if shown.contains(&id) {
-            continue;
-        }
         let Some(unit) = battle.unit(id) else {
             continue;
         };
@@ -242,30 +283,126 @@ fn sync_unit_entities(
             Transform::from_translation(world_position(&map, hex)),
             Visibility::default(),
             DespawnOnExit(AppState::Battle),
-            children![
-                (
-                    Name::new("Team Ring"),
-                    TeamRing,
-                    Mesh3d(assets.team_rings.mesh.clone()),
-                    MeshMaterial3d(assets.team_rings.material(unit.team).clone()),
-                    Transform::from_xyz(0.0, TEAM_RING_HEIGHT, 0.0),
-                    NotShadowCaster,
-                ),
-                (
-                    Name::new("Sprite"),
-                    UnitSprite,
-                    TilePickingProxy { hex },
-                    sprite_components(visuals.sprite(alive), Outline::None),
-                    Mesh3d(assets.mesh.0.clone()),
-                    Transform::default(),
-                    Visibility::Hidden,
-                    Pickable::default(),
-                )
-            ],
+            children![(
+                Name::new("Team Ring"),
+                TeamRing,
+                Mesh3d(assets.team_rings.mesh.clone()),
+                MeshMaterial3d(assets.team_rings.material(unit.team).clone()),
+                Transform::from_xyz(0.0, TEAM_RING_HEIGHT, 0.0),
+                NotShadowCaster,
+            )],
         ));
         if !alive {
             spawned.insert(Corpse);
         }
+        let unit_entity = spawned.id();
+        commands.spawn((
+            Name::new("Sprite"),
+            UnitSprite,
+            ChildOf(unit_entity),
+            SpriteOf(unit_entity),
+            TilePickingProxy { hex },
+            sprite_components(visuals.sprite(alive), Outline::None),
+            Mesh3d(assets.mesh.0.clone()),
+            Transform::default(),
+            Visibility::Hidden,
+            SpritePickable,
+        ));
+    }
+}
+
+/// Despawns the unit entities of units taken off the map.
+fn despawn_removed_units(
+    mut commands: Commands,
+    mut removed: MessageReader<UnitRemoved>,
+    battle: Res<Battle>,
+    unit_entities: Res<UnitEntities>,
+) {
+    for removed in removed.read() {
+        if battle.position(removed.unit).is_none()
+            && let Some(entity) = unit_entities.get(removed.unit)
+        {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// Has the sprites of moved units stand in for their new tiles when picking, and puts them on those tiles.
+/// A unit walking along its path is left where it is; it arrives at its tile by itself.
+fn move_unit_entities(
+    mut moved: MessageReader<UnitMoved>,
+    battle: Res<Battle>,
+    map: Res<GameMap>,
+    unit_entities: Res<UnitEntities>,
+    mut entities: Query<(&mut Transform, Option<&UnitSpriteRef>, Has<MoveAnimation>)>,
+    mut proxies: Query<&mut TilePickingProxy>,
+) {
+    for moved in moved.read() {
+        let Some(hex) = battle.position(moved.unit) else {
+            continue;
+        };
+        let Some(Ok((mut transform, sprite, walking))) = unit_entities
+            .get(moved.unit)
+            .map(|entity| entities.get_mut(entity))
+        else {
+            continue;
+        };
+        if !walking {
+            transform.translation = world_position(&map, hex);
+        }
+        if let Some(sprite) = sprite
+            && let Ok(mut proxy) = proxies.get_mut(sprite.sprite())
+        {
+            proxy.hex = hex;
+        }
+    }
+}
+
+/// Living unit entities, whether they are selected, hovered and targeted, and their sprites.
+type LivingUnitEntities<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static UnitSpriteRef,
+        Has<Selected>,
+        Has<Hovered>,
+        Has<Targeted>,
+    ),
+    Without<Corpse>,
+>;
+
+/// Turns the unit entities of units a skill killed into [Corpse]s, shown with their dead sprite.
+fn turn_dead_units_into_corpses(
+    mut commands: Commands,
+    mut used: MessageReader<SkillUsed>,
+    battle: Res<Battle>,
+    unit_entities: Res<UnitEntities>,
+    living: LivingUnitEntities,
+    assets: SpriteAssets,
+) {
+    let killed = used
+        .read()
+        .flat_map(|used| &used.hits)
+        .filter(|hit| hit.died)
+        .map(|hit| hit.unit);
+    for unit in killed {
+        let Some(entity) = unit_entities.get(unit) else {
+            continue;
+        };
+        let Ok((sprite, selected, hovered, targeted)) = living.get(entity) else {
+            continue;
+        };
+        commands.entity(entity).insert(Corpse);
+        let Some(visuals) = battle
+            .unit(unit)
+            .and_then(|unit| assets.visuals(&unit.unit))
+        else {
+            continue;
+        };
+        let outline = Outline::of(selected, hovered, targeted);
+        commands
+            .entity(sprite.sprite())
+            .insert(sprite_components(&visuals.dead, outline));
     }
 }
 
@@ -429,7 +566,7 @@ fn face_camera(
 type NewlyMarked<'w, 's> =
     Query<'w, 's, Entity, Or<(Added<Selected>, Added<Hovered>, Added<Targeted>)>>;
 
-/// Whether a unit entity is selected, hovered and targeted, and its children to find its sprite.
+/// Whether a unit entity is selected, hovered and targeted, and its sprite.
 type OutlineState<'w, 's> = Query<
     'w,
     's,
@@ -437,7 +574,7 @@ type OutlineState<'w, 's> = Query<
         Has<Selected>,
         Has<Hovered>,
         Has<Targeted>,
-        &'static Children,
+        &'static UnitSpriteRef,
     ),
     With<UnitEntity>,
 >;
@@ -461,15 +598,13 @@ fn update_outlines(
 
     for entity in changed {
         // Despawned units need no outline anymore.
-        let Ok((selected, hovered, targeted, children)) = units.get(entity) else {
+        let Ok((selected, hovered, targeted, sprite)) = units.get(entity) else {
             continue;
         };
         let outline = Outline::of(selected, hovered, targeted);
 
-        for child in children {
-            if let Ok((materials, mut material)) = sprites.get_mut(*child) {
-                material.0 = materials.0.get(outline).clone();
-            }
+        if let Ok((materials, mut material)) = sprites.get_mut(sprite.sprite()) {
+            material.0 = materials.0.get(outline).clone();
         }
     }
 }
@@ -477,19 +612,23 @@ fn update_outlines(
 #[cfg(test)]
 mod tests {
     use super::{
-        Corpse, SpriteMesh, TeamRing, TeamRingAssets, UnitEntity, UnitSprite, sync_unit_entities,
-        with_transparent_margin,
+        Corpse, SpriteMesh, SpriteOf, TeamRing, TeamRingAssets, UnitEntities, UnitEntity,
+        UnitSprite, UnitSpriteRef, sync_unit_entities, with_transparent_margin, world_position,
     };
     use crate::battle::test_support::{
         MELEE_ATTACK, SLIME, battle_app, enemy_positions, first_squad_unit, place_squad,
     };
-    use crate::battle::{BattleSystems, PlaceUnitCommand, StartTurnsCommand, UseSkillCommand};
+    use crate::battle::{
+        BattleSystems, MoveUnitCommand, PlaceUnitCommand, RemoveUnitCommand, StartTurnsCommand,
+        UseSkillCommand,
+    };
     use crate::data::{MonsterManifest, SpriteVisuals, UnitClassManifest, UnitVisuals};
+    use crate::map::TilePickingProxy;
     use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
     use bevy::asset::RenderAssetUsages;
     use bevy::prelude::*;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    use simulation::{Battle, Hex, Id, TeamId};
+    use simulation::{Battle, BattleUnitId, GameMap, Hex, Id, TeamId};
     use std::collections::HashMap;
 
     fn sprite(materials: &mut Assets<SpriteMaterial>) -> SpriteVisuals {
@@ -528,7 +667,7 @@ mod tests {
             .insert(SLIME, visuals());
         app.add_systems(
             Update,
-            sync_unit_entities.in_set(BattleSystems::UnitEntities),
+            sync_unit_entities().in_set(BattleSystems::UnitEntities),
         );
 
         let unit = first_squad_unit(&app);
@@ -647,22 +786,84 @@ mod tests {
             .clone();
         let mut corpses = app
             .world_mut()
-            .query_filtered::<(&UnitEntity, &Children), With<Corpse>>();
+            .query_filtered::<(&UnitEntity, &UnitSpriteRef), With<Corpse>>();
         let corpses: Vec<_> = corpses
             .iter(app.world())
-            .map(|(entity, children)| (entity.unit, children.to_vec()))
+            .map(|(entity, sprite)| (entity.unit, sprite.sprite()))
             .collect();
         assert_eq!(1, corpses.len());
         assert_eq!(enemy_unit, corpses[0].0);
-        let mut sprites = app
-            .world_mut()
-            .query_filtered::<&MeshMaterial3d<SpriteMaterial>, With<UnitSprite>>();
-        let materials: Vec<_> = corpses[0]
-            .1
-            .iter()
-            .filter_map(|child| sprites.get(app.world(), *child).ok())
-            .map(|material| material.0.clone())
+        let material = app
+            .world()
+            .get::<MeshMaterial3d<SpriteMaterial>>(corpses[0].1)
+            .unwrap();
+        assert_eq!(dead_material, material.0);
+    }
+
+    #[test]
+    fn unit_entities_index_every_unit_entity_by_its_unit_until_it_is_despawned() {
+        let mut app = app();
+        let unit = first_squad_unit(&app);
+
+        let mut query = app.world_mut().query::<(Entity, &UnitEntity)>();
+        let shown: Vec<(Entity, BattleUnitId)> = query
+            .iter(app.world())
+            .map(|(entity, unit_entity)| (entity, unit_entity.unit))
             .collect();
-        assert_eq!(vec![dead_material], materials);
+        let index = app.world().resource::<UnitEntities>();
+        assert_eq!(shown.len(), index.0.len());
+        for (entity, unit) in shown {
+            assert_eq!(Some(entity), index.get(unit));
+        }
+
+        app.world_mut().write_message(RemoveUnitCommand { unit });
+        app.update();
+
+        assert_eq!(None, app.world().resource::<UnitEntities>().get(unit));
+    }
+
+    #[test]
+    fn a_moved_units_entity_stands_on_its_new_tile_and_its_sprite_stands_in_for_it() {
+        let mut app = app();
+        place_squad(&mut app);
+        app.world_mut().write_message(StartTurnsCommand);
+        app.update();
+        let battle = app.world().resource::<Battle>();
+        let unit = battle.active_turn().unwrap().unit;
+        let to = battle.reachable_tiles(app.world().resource::<GameMap>(), unit)[0].hex;
+
+        app.world_mut().write_message(MoveUnitCommand { unit, to });
+        app.update();
+
+        let entity = app.world().resource::<UnitEntities>().get(unit).unwrap();
+        let expected = world_position(app.world().resource::<GameMap>(), to);
+        assert_eq!(
+            expected,
+            app.world().get::<Transform>(entity).unwrap().translation
+        );
+        let sprite = app.world().get::<UnitSpriteRef>(entity).unwrap().sprite();
+        assert_eq!(to, app.world().get::<TilePickingProxy>(sprite).unwrap().hex);
+    }
+
+    #[test]
+    fn every_unit_entity_is_linked_to_its_own_sprite_child() {
+        let mut app = app();
+
+        let mut units = app
+            .world_mut()
+            .query_filtered::<(Entity, &UnitSpriteRef), With<UnitEntity>>();
+        let links: Vec<(Entity, Entity)> = units
+            .iter(app.world())
+            .map(|(unit, sprite)| (unit, sprite.sprite()))
+            .collect();
+
+        let placed = app.world().resource::<Battle>().placed_units().count();
+        assert_eq!(placed, links.len());
+        for (unit, sprite) in links {
+            let sprite = app.world().entity(sprite);
+            assert!(sprite.contains::<UnitSprite>());
+            assert_eq!(unit, sprite.get::<SpriteOf>().unwrap().0);
+            assert_eq!(unit, sprite.get::<ChildOf>().unwrap().parent());
+        }
     }
 }

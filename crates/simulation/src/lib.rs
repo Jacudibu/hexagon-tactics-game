@@ -23,9 +23,9 @@ pub use base_stats::BaseStats;
 pub use battle::{
     ACTION_POINTS_PER_TURN, ActiveStatusEffect, AiCommand, AppliedStatusEffect, Battle,
     BattleOutcome, BattlePhase, BattleStartError, BattleUnit, BattleUnitId,
-    CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, MAX_FLUID_DEPTH, MOVEMENT_COST, MoveError,
-    PlacementError, ReachableTile, SkillDefinitions, SkillError, SkillHit, SkillUse,
-    StartTurnsError, TURN_THRESHOLD, Turn, TurnError, UnitMove,
+    CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, EndedStatusEffect, MAX_FLUID_DEPTH,
+    MOVEMENT_COST, MoveError, PlacementError, ReachableTile, SkillDefinitions, SkillError,
+    SkillHit, SkillUse, StartTurnsError, TURN_THRESHOLD, Turn, TurnEnd, TurnError, UnitMove,
 };
 pub use definitions::{
     Condition, Definitions, FluidData, Modifiers, Monster, Skill, SkillEffect, StatusEffect,

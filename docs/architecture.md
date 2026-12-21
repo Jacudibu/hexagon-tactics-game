@@ -42,23 +42,29 @@ The rules are plain structs and functions, tested without a Bevy app.
 - `battle/`: everything on the battle screen.
 - `map/map_highlighting/`: tile highlights. A system inserts a highlight resource, such as `RangeHighlights`, and the plugin turns it into highlight entities. `PathLine` is the exception: it is shown as one generated line mesh (`path_line.rs`), whose geometry is a pure function tested without rendering.
 - `tile_material.rs` and `sprite_material.rs`: the custom materials for tile outlines and sprite outlines. Their shaders are in `assets/shaders/`.
+- `sprite_picking.rs`: a picking backend for `SpritePickable` meshes that only hits the texels the sprite material draws, so the transparent parts of a sprite don't block the tiles behind it. The mesh picking backend would hit the whole quad.
 
 ### Commands and results
 Every change to the run or the battle comes in as a command message and goes out as a result message: `MoveUnitCommand` is answered by `UnitMoved`, `UseSkillCommand` by `SkillUsed`, and so on. Command listeners call the simulation; presentation reacts to the result messages. The AI sends the same commands as the player.
+
+- Presentation never reacts to the `Battle` resource changing, only to result messages. Each result names the units it concerns, so only those are updated. `BattleStarted` reports the start, with the enemies already placed.
+- Status effects that change have their own messages, written right after the action's result: one `StatusEffectEnded` for every status effect an action ended, then one `StatusEffectApplied` for every one it applied. The simulation reports them in `UnitMove`, `SkillUse` and `TurnEnd` (`ended_status_effects`), and a plan predicts them too.
+- Shared run conditions and readers in `battle.rs`: `turns_may_have_changed()` for whose turn it is and the turn order, `UnitsChanged` for a unit's health or status effects, including their charges and turns left.
 
 ### Battle system order
 Battle systems run in `BattleSystems`, in this order:
 1. `Input`: clicks and the AI turn into commands.
 2. `Commands`: commands change the `Battle` and write results.
-3. `UnitEntities`: unit entities are spawned, moved and despawned to match the `Battle`.
+3. `UnitEntities`: unit entities are spawned, moved and despawned as the results report.
 4. `Selection`: units are hovered and selected.
 
 Tile picking (`TilePickingSystems`) runs before all of them. `in_battle_phase(...)` and `no_unit_is_moving` are the usual run conditions.
 
 ### Selection and actions
+- `UnitEntity` marks the entity showing a unit. It is immutable, and its hooks keep the `UnitEntities` index up to date, which finds a unit's entity by its `BattleUnitId`.
 - `Hovered`, `Selected` and `Targeted` mark unit entities, and decide the sprite outline.
 - `SelectedUnitAction` (`battle/unit_actions.rs`) is the state of the active unit: none, move, or attacking with a skill.
-- `TilePickingProxy` lets any entity count as a tile for picking. `UnitProxy` does the same for UI that stands for a unit, such as the turn order bar.
+- `TilePickingProxy` lets any entity count as a tile for picking, such as unit sprites, which are picked through `SpritePickable`. `UnitProxy` does the same for UI that stands for a unit, such as the turn order bar.
 
 ## Tests
 - Simulation tests live next to the code. Battle test helpers are in the tests module of `battle.rs`.
