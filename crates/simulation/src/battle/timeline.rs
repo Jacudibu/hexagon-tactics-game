@@ -236,6 +236,8 @@ pub enum TurnError {
     NoActiveUnit,
     /// Only the active unit can act and end its turn. This is the active one.
     NotTheActiveUnit(BattleUnitId),
+    /// The battle has ended, so nobody acts anymore.
+    BattleOver,
 }
 
 impl Display for TurnError {
@@ -246,6 +248,7 @@ impl Display for TurnError {
             Self::NotTheActiveUnit(active) => {
                 write!(f, "it is the turn of unit {active:?}")
             }
+            Self::BattleOver => write!(f, "the battle has ended"),
         }
     }
 }

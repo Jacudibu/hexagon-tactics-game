@@ -68,6 +68,18 @@ pub enum BattlePhase {
     Placement,
     /// The units take turns, in the order of the timeline.
     Turns,
+    /// The battle is over, see [BattleOutcome]. Nobody acts anymore.
+    Ended(BattleOutcome),
+}
+
+/// How a [Battle] ended.
+///
+/// It is won when no living unit of the enemy team is left, and lost when no living unit of the player's
+/// team is left. If both happen at once, the battle is lost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BattleOutcome {
+    Victory,
+    Defeat,
 }
 
 /// One battle on a map: its units, where they stand and the spawn positions they were placed on.
@@ -87,6 +99,8 @@ pub struct Battle {
     placements: Vec<Placement>,
     /// Who acts when. `None` while the squad is being placed.
     timeline: Option<Timeline>,
+    /// How the battle ended. `None` while it is ongoing.
+    outcome: Option<BattleOutcome>,
 }
 
 impl Battle {
@@ -129,6 +143,7 @@ impl Battle {
             units: Vec::new(),
             placements: Vec::new(),
             timeline: None,
+            outcome: None,
         };
 
         let mut free_enemy_positions = battle.spawn_tiles.enemy().to_vec();
@@ -259,10 +274,55 @@ impl Battle {
 impl Battle {
     #[must_use]
     pub fn phase(&self) -> BattlePhase {
-        if self.timeline.is_some() {
+        if let Some(outcome) = self.outcome {
+            BattlePhase::Ended(outcome)
+        } else if self.timeline.is_some() {
             BattlePhase::Turns
         } else {
             BattlePhase::Placement
+        }
+    }
+
+    /// How the battle ended, or `None` while it is ongoing.
+    #[must_use]
+    pub fn outcome(&self) -> Option<BattleOutcome> {
+        self.outcome
+    }
+
+    /// How the battle would end if the units `dying` died, besides those already dead, or `None` if it would
+    /// go on: lost without a living unit of the player's team, won without a living unit of the enemy team.
+    /// Losing comes first, so wiping out both teams at once is a defeat.
+    fn outcome_if_dying(&self, dying: &[BattleUnitId]) -> Option<BattleOutcome> {
+        let has_living_units = |team: TeamId| {
+            self.units()
+                .any(|(id, unit)| unit.team == team && unit.is_alive() && !dying.contains(&id))
+        };
+        if !has_living_units(TeamId::Player) {
+            Some(BattleOutcome::Defeat)
+        } else if !has_living_units(TeamId::Enemy) {
+            Some(BattleOutcome::Victory)
+        } else {
+            None
+        }
+    }
+
+    /// Ends the battle if one side has no living units left, see [BattleOutcome]. Call this after
+    /// everything that can kill a unit. Returns the outcome if the battle has ended, now or before.
+    fn check_outcome(&mut self) -> Option<BattleOutcome> {
+        if self.outcome.is_none() {
+            self.outcome = self.outcome_if_dying(&[]);
+        }
+        self.outcome
+    }
+
+    /// Why no unit can act now.
+    fn no_turn_error(&self) -> TurnError {
+        if self.outcome.is_some() {
+            TurnError::BattleOver
+        } else if self.timeline.is_some() {
+            TurnError::NoActiveUnit
+        } else {
+            TurnError::TurnsNotStarted
         }
     }
 
@@ -285,9 +345,13 @@ impl Battle {
         Ok(first)
     }
 
-    /// The turn of the unit that acts now, or `None` while placing or if no unit can act.
+    /// The turn of the unit that acts now, or `None` while placing, once the battle has ended or if no unit
+    /// can act.
     #[must_use]
     pub fn active_turn(&self) -> Option<Turn> {
+        if self.outcome.is_some() {
+            return None;
+        }
         self.timeline.as_ref().and_then(Timeline::active)
     }
 
@@ -301,9 +365,12 @@ impl Battle {
     ///
     /// Assumes every unit ends its turn with the action points it has: the active unit with what it
     /// has left, everyone else with all of theirs, and that status effects only run out by their
-    /// durations. A unit can appear more than once. Empty while placing.
+    /// durations. A unit can appear more than once. Empty while placing and once the battle has ended.
     #[must_use]
     pub fn upcoming_turns(&self, count: usize) -> Vec<BattleUnitId> {
+        if self.outcome.is_some() {
+            return Vec::new();
+        }
         self.timeline
             .as_ref()
             .map(|timeline| timeline.upcoming(count, &self.units))
@@ -438,12 +505,7 @@ impl Battle {
 
     /// The turn, position and unit of `id`, if it is the active unit.
     fn mover(&self, id: BattleUnitId) -> Result<(Turn, Hex, &BattleUnit), MoveError> {
-        let turn = self
-            .timeline
-            .as_ref()
-            .ok_or(TurnError::TurnsNotStarted)?
-            .active()
-            .ok_or(TurnError::NoActiveUnit)?;
+        let turn = self.active_turn().ok_or_else(|| self.no_turn_error())?;
         if turn.unit != id {
             return Err(TurnError::NotTheActiveUnit(turn.unit).into());
         }
@@ -453,8 +515,11 @@ impl Battle {
         Ok((turn, from, unit))
     }
 
-    /// The active turn, to spend its action points. Fails if it is not `id`'s turn.
+    /// The active turn, to spend its action points. Fails if it is not `id`'s turn or the battle has ended.
     fn active_turn_mut(&mut self, id: BattleUnitId) -> Result<&mut Turn, TurnError> {
+        if self.outcome.is_some() {
+            return Err(TurnError::BattleOver);
+        }
         self.timeline
             .as_mut()
             .ok_or(TurnError::TurnsNotStarted)?
@@ -625,9 +690,10 @@ impl std::error::Error for PlacementError {}
 #[cfg(test)]
 mod tests {
     use super::{
-        ACTION_POINTS_PER_TURN, Battle, BattlePhase, BattleStartError, BattleUnitId, ENEMY_MONSTER,
-        MAX_ENEMIES, MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError, ReachableTile,
-        SkillDefinitions, SkillError, SkillHit, StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
+        ACTION_POINTS_PER_TURN, Battle, BattleOutcome, BattlePhase, BattleStartError, BattleUnitId,
+        ENEMY_MONSTER, MAX_ENEMIES, MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError,
+        ReachableTile, SkillDefinitions, SkillError, SkillHit, SkillUse, StartTurnsError,
+        TURN_THRESHOLD, Turn, TurnError,
     };
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
@@ -1590,6 +1656,20 @@ mod tests {
         (battle, unit)
     }
 
+    /// Adds a further enemy with the same stats as the first one on the tile at `hex`, in the turn order.
+    fn add_enemy(battle: &mut Battle, hex: Hex) -> BattleUnitId {
+        let (first_enemy, _) = battle
+            .units()
+            .find(|(_, unit)| unit.team == TeamId::Enemy)
+            .unwrap();
+        let unit = battle.units[first_enemy.0].unit.clone();
+        let id = battle.add_unit(unit, TeamId::Enemy);
+        battle.placements.push(super::Placement { unit: id, hex });
+        let order: Vec<BattleUnitId> = battle.placed_units().map(|(unit, _)| unit).collect();
+        battle.timeline = Some(super::Timeline::start(order, &battle.units));
+        id
+    }
+
     pub(super) fn health(battle: &Battle, id: BattleUnitId) -> u32 {
         battle.unit(id).unwrap().unit.current_health
     }
@@ -1698,7 +1778,9 @@ mod tests {
     #[test]
     fn dead_units_cannot_be_targeted() {
         let mut map = map(Vec::new());
+        // A second enemy keeps the battle going.
         let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        add_enemy(&mut battle, Hex::new(0, 4));
         let skills = skills();
         let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
         battle.units[enemy.0].unit.current_health = 1;
@@ -1860,7 +1942,9 @@ mod tests {
     #[test]
     fn a_unit_at_0_health_dies_leaves_the_turn_order_and_stays_as_a_corpse() {
         let mut map = map(Vec::new());
+        // A second enemy keeps the battle going.
         let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        add_enemy(&mut battle, Hex::new(0, 4));
         let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
         battle.units[enemy.0].unit.current_health = 4;
 
@@ -1896,7 +1980,8 @@ mod tests {
     #[test]
     fn a_unit_killing_itself_passes_the_turn_on() {
         let mut map = map(Vec::new());
-        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 3)]);
+        // An ally keeps the battle going.
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 3)]);
         battle.units[unit.0].unit.current_health = 1;
 
         battle
@@ -2159,5 +2244,166 @@ mod tests {
 
         assert_eq!(vec![center], hit_units(&skill_use.hits));
         assert_eq!(0, health(&battle, next));
+    }
+
+    /// An [attack_battle] with the active squad unit on (0, 0) and an enemy next to it on (0, 1), both with
+    /// 1 health. Returns the battle, the squad unit and the enemy.
+    fn deciding_battle(
+        map: &mut GameMap,
+        player: &[(i32, i32)],
+    ) -> (Battle, BattleUnitId, BattleUnitId) {
+        let (mut battle, unit) = attack_battle(map, player, &[(0, 1)]);
+        let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
+        battle.units[unit.0].unit.current_health = 1;
+        battle.units[enemy.0].unit.current_health = 1;
+        (battle, unit, enemy)
+    }
+
+    fn melee(battle: &mut Battle, map: &GameMap, unit: BattleUnitId, target: Hex) -> SkillUse {
+        battle
+            .use_skill(map, unit, MELEE, without_status_effects(&skills()), target)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_battle_is_ongoing_while_both_teams_have_living_units() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit, _) = deciding_battle(&mut map, &[(0, 0)]);
+        let second_enemy = add_enemy(&mut battle, Hex::new(0, 4));
+        assert_eq!(BattlePhase::Turns, battle.phase());
+
+        let skill_use = melee(&mut battle, &map, unit, Hex::new(0, 1));
+
+        assert!(battle.is_alive(second_enemy));
+        assert_eq!(None, skill_use.outcome);
+        assert_eq!(None, battle.outcome());
+        assert_eq!(BattlePhase::Turns, battle.phase());
+        assert_eq!(unit, turn(&battle).unit);
+    }
+
+    #[test]
+    fn killing_the_last_enemy_wins_the_battle() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit, enemy) = deciding_battle(&mut map, &[(0, 0)]);
+
+        let skill_use = melee(&mut battle, &map, unit, Hex::new(0, 1));
+
+        assert!(!battle.is_alive(enemy));
+        assert_eq!(Some(BattleOutcome::Victory), skill_use.outcome);
+        assert_eq!(Some(BattleOutcome::Victory), battle.outcome());
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Victory), battle.phase());
+        // The battle ends right away, in the middle of the turn.
+        assert_eq!(None, battle.active_turn());
+        assert!(battle.upcoming_turns(8).is_empty());
+    }
+
+    #[test]
+    fn losing_the_last_own_unit_loses_the_battle() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit, enemy) = deciding_battle(&mut map, &[(0, 0)]);
+        battle.end_turn(unit).unwrap();
+        assert_eq!(enemy, turn(&battle).unit);
+
+        let skill_use = melee(&mut battle, &map, enemy, Hex::new(0, 0));
+
+        assert!(!battle.is_alive(unit));
+        assert_eq!(Some(BattleOutcome::Defeat), skill_use.outcome);
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Defeat), battle.phase());
+        assert_eq!(None, battle.active_turn());
+    }
+
+    #[test]
+    fn a_unit_killing_itself_as_the_last_of_its_team_loses_the_battle() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit, _) = deciding_battle(&mut map, &[(0, 0)]);
+
+        let skill_use = battle
+            .use_skill(
+                &map,
+                unit,
+                SELF_BONK,
+                without_status_effects(&skills()),
+                Hex::new(0, 0),
+            )
+            .unwrap();
+
+        assert_eq!(Some(BattleOutcome::Defeat), skill_use.outcome);
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Defeat), battle.phase());
+    }
+
+    #[test]
+    fn wiping_both_teams_at_once_is_a_defeat() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit, enemy) = deciding_battle(&mut map, &[(0, 0)]);
+        battle.units[unit.0].unit.skills.push(SELF_BLAST);
+
+        let skill_use = battle
+            .use_skill(
+                &map,
+                unit,
+                SELF_BLAST,
+                without_status_effects(&blast_skills()),
+                Hex::new(0, 1),
+            )
+            .unwrap();
+
+        assert_eq!(vec![enemy, unit], hit_units(&skill_use.hits));
+        assert!(skill_use.hits.iter().all(|hit| hit.died));
+        assert_eq!(Some(BattleOutcome::Defeat), skill_use.outcome);
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Defeat), battle.phase());
+    }
+
+    #[test]
+    fn planning_a_deciding_skill_use_reports_the_outcome_without_ending_the_battle() {
+        let mut map = map(Vec::new());
+        let (battle, unit, _) = deciding_battle(&mut map, &[(0, 0)]);
+
+        let planned = battle
+            .plan_skill(&map, unit, MELEE, &skills(), Hex::new(0, 1))
+            .unwrap();
+
+        assert_eq!(Some(BattleOutcome::Victory), planned.outcome);
+        assert_eq!(BattlePhase::Turns, battle.phase());
+    }
+
+    #[test]
+    fn no_further_commands_are_accepted_once_the_battle_has_ended() {
+        let mut map = map(Vec::new());
+        // A second squad unit, which could still act and be placed again.
+        let (mut battle, unit, _) = deciding_battle(&mut map, &[(0, 0), (1, 0)]);
+        let ally = squad_ids(&battle)[1];
+        melee(&mut battle, &map, unit, Hex::new(0, 1));
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Victory), battle.phase());
+        let turn_before = battle.timeline.as_ref().unwrap().active().unwrap();
+
+        assert_eq!(
+            Err(SkillError::NotItsTurn(TurnError::BattleOver)),
+            battle.use_skill(
+                &map,
+                unit,
+                SELF_BONK,
+                without_status_effects(&skills()),
+                Hex::new(0, 0)
+            )
+        );
+        assert_eq!(
+            Err(MoveError::NotItsTurn(TurnError::BattleOver)),
+            battle.move_unit(&map, unit, Hex::new(-1, 0))
+        );
+        assert!(battle.reachable_tiles(&map, unit).is_empty());
+        assert_eq!(Err(TurnError::BattleOver), battle.end_turn(unit));
+        assert_eq!(Err(TurnError::BattleOver), battle.end_turn(ally));
+        assert_eq!(Err(PlacementError::PlacementOver), battle.remove(ally));
+        assert_eq!(Err(StartTurnsError::AlreadyStarted), battle.start_turns());
+
+        // Nothing changed.
+        assert_eq!(Some(Hex::new(0, 0)), battle.position(unit));
+        assert_eq!(Some(Hex::new(1, 0)), battle.position(ally));
+        assert_eq!(1, health(&battle, unit));
+        assert_eq!(
+            turn_before,
+            battle.timeline.as_ref().unwrap().active().unwrap()
+        );
+        assert_eq!(BattlePhase::Ended(BattleOutcome::Victory), battle.phase());
     }
 }
