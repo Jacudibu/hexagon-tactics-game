@@ -73,7 +73,13 @@
 - [x] A tile may only ever be occupied by one unit
 - [x] Units can move through allies, but not through enemies
   - Paths are the shortest way there; they never end on an occupied tile
-- [ ] Win condition: kill all enemies (for the foreseeable future)
+- [x] Win condition: kill all enemies (for the foreseeable future)
+- [x] Defeat condition: every unit of the player's team is dead
+  - [x] If both happen at once (e.g. an area attack kills the last units of both teams), the battle is lost
+  - [x] The outcome is checked after every action that can kill a unit; the battle ends right away, even in the middle of a turn, and the result of the deciding action reports it. Nobody acts afterwards
+  - [x] Victory: a "Victory" screen over the battle with a "Continue" button, disabled until rewards exist
+  - [x] Defeat: a "Defeat" screen over the battle with a "Main menu" button, which ends the run (the squad is discarded) and returns to the main menu, which stands in for the meta hub for now (see core-loop.md)
+  - [x] Once the battle has ended, the map and the battle buttons take no more input; the camera can still be moved
 - [ ] Facing is not a priority, but should be in the final prototype; it is shown by an arrow indicator on the tile (see visual-style.md)
 - [ ] For now, facing affects damage: frontal attacks deal -X%, side attacks deal default damage, backstabs deal +X% bonus damage (X: TBD)
 - [ ] Opponent: ideally an AI; for a proof of concept it only moves to the closest target and attacks
