@@ -22,6 +22,8 @@ pub struct RawMonster {
     skills: Vec<String>,
     /// Path of the sprite this monster is shown with, relative to the assets folder.
     sprite: PathBuf,
+    /// Path of the sprite corpses are shown with, relative to the assets folder.
+    dead_sprite: PathBuf,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -46,7 +48,7 @@ impl Manifest for MonsterManifest {
 
         for raw in raw_manifest.items {
             let id = Id::from_name(&raw.name);
-            visuals.insert(id, UnitVisuals::load(raw.sprite, world));
+            visuals.insert(id, UnitVisuals::load(raw.sprite, raw.dead_sprite, world));
             definitions.insert(
                 id,
                 Monster {

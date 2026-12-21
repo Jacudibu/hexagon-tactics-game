@@ -50,8 +50,13 @@ impl Plugin for UnitSelectionPlugin {
                 .in_set(BattleSystems::Selection),
         );
         app.add_systems(
-            OnEnter(SelectedUnitAction::Move),
-            reselect_active_unit.run_if(resource_exists::<Battle>),
+            Update,
+            reselect_active_unit
+                .run_if(state_changed::<SelectedUnitAction>)
+                .run_if(an_action_is_chosen)
+                .run_if(resource_exists::<Battle>)
+                .run_if(in_state(AppState::Battle))
+                .in_set(BattleSystems::Selection),
         );
         app.add_observer(select_proxied_unit);
     }
@@ -153,6 +158,11 @@ fn select_active_unit(
     mark_only(&mut commands, &selected, target, || Selected);
 }
 
+/// Run condition: an action is chosen for the active unit.
+fn an_action_is_chosen(action: Option<Res<State<SelectedUnitAction>>>) -> bool {
+    action.is_some_and(|action| *action.get() != SelectedUnitAction::None)
+}
+
 /// Selects the active unit, as an action for it was chosen.
 fn reselect_active_unit(
     mut commands: Commands,
@@ -208,10 +218,12 @@ fn update_hovered(
 #[cfg(test)]
 mod tests {
     use super::{Hovered, PointerHovered, Selected, UnitProxy, UnitSelectionPlugin};
-    use crate::battle::test_support::{battle_app, enemy_positions, first_squad_unit, place_squad};
+    use crate::battle::test_support::{
+        MELEE_ATTACK, battle_app, enemy_positions, first_squad_unit, place_squad,
+    };
     use crate::battle::unit_actions::SelectedUnitAction;
     use crate::battle::unit_sprites::UnitEntity;
-    use crate::battle::{EndTurnCommand, PlaceUnitCommand, StartTurnsCommand};
+    use crate::battle::{EndTurnCommand, PlaceUnitCommand, StartTurnsCommand, UseSkillCommand};
     use crate::map::{CursorOnTile, OnTileClicked};
     use bevy::picking::events::PointerClick;
     use bevy::prelude::*;
@@ -489,5 +501,42 @@ mod tests {
         app.update();
 
         assert_eq!(vec![active], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn entering_attack_mode_selects_the_active_unit_again() {
+        let mut app = turns_app();
+        let active = active_entity(&mut app);
+        let enemy = enemy_positions(&app)[0];
+        click(&mut app, enemy);
+
+        app.world_mut()
+            .resource_mut::<NextState<SelectedUnitAction>>()
+            .set(SelectedUnitAction::Attack(MELEE_ATTACK));
+        app.update();
+
+        assert_eq!(vec![active], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn corpses_can_be_hovered_and_selected() {
+        let mut app = turns_app();
+        let unit = app.world().resource::<Battle>().active_turn().unwrap().unit;
+        let enemy = enemy_positions(&app)[0];
+        app.world_mut().write_message(UseSkillCommand {
+            unit,
+            skill: MELEE_ATTACK,
+            target: enemy,
+        });
+        app.update();
+        let corpse = app.world().resource::<Battle>().unit_at(enemy).unwrap();
+        assert!(!app.world().resource::<Battle>().is_alive(corpse));
+
+        app.insert_resource(CursorOnTile { hex: enemy });
+        click(&mut app, enemy);
+
+        let entity = entity_at(&mut app, enemy);
+        assert_eq!(vec![entity], marked::<Hovered>(&mut app));
+        assert_eq!(vec![entity], marked::<Selected>(&mut app));
     }
 }

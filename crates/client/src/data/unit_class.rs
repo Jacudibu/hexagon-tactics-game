@@ -23,6 +23,8 @@ pub struct RawUnitClass {
     starting_skills: Vec<String>,
     /// Path of the sprite units of this class are shown with, relative to the assets folder.
     sprite: PathBuf,
+    /// Path of the sprite corpses are shown with, relative to the assets folder.
+    dead_sprite: PathBuf,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -47,7 +49,7 @@ impl Manifest for UnitClassManifest {
 
         for raw in raw_manifest.items {
             let id = Id::from_name(&raw.name);
-            visuals.insert(id, UnitVisuals::load(raw.sprite, world));
+            visuals.insert(id, UnitVisuals::load(raw.sprite, raw.dead_sprite, world));
             definitions.insert(
                 id,
                 UnitClass {

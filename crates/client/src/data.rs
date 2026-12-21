@@ -26,7 +26,7 @@ pub use skill::SkillManifest;
 pub use tile_surface::{TileSurfaceDataManifest, TileSurfaceVisuals};
 pub use unit_class::UnitClassManifest;
 pub use unit_race::UnitRaceManifest;
-pub use unit_visuals::UnitVisuals;
+pub use unit_visuals::{SpriteVisuals, UnitVisuals};
 pub use weapon::WeaponManifest;
 
 pub struct DataPlugin;
@@ -172,19 +172,21 @@ mod tests {
         }
     }
 
-    /// Panics unless the sprite of `visuals` is a file in the assets folder.
+    /// Panics unless the living and the dead sprite of `visuals` are files in the assets folder.
     fn assert_sprite_exists(visuals: Option<&super::UnitVisuals>, name: &str) {
         let visuals = visuals.unwrap_or_else(|| panic!("{name} has no visuals"));
-        let path = visuals
-            .sprite
-            .path()
-            .expect("sprites are loaded from a path");
-        let file = format!(
-            "{}/../../assets/{}",
-            env!("CARGO_MANIFEST_DIR"),
-            path.path().display()
-        );
-        assert!(std::path::Path::new(&file).is_file(), "{name}: {file}");
+        for sprite in [&visuals.alive, &visuals.dead] {
+            let path = sprite
+                .sprite
+                .path()
+                .expect("sprites are loaded from a path");
+            let file = format!(
+                "{}/../../assets/{}",
+                env!("CARGO_MANIFEST_DIR"),
+                path.path().display()
+            );
+            assert!(std::path::Path::new(&file).is_file(), "{name}: {file}");
+        }
     }
 
     #[test]

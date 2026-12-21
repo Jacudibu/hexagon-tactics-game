@@ -8,18 +8,49 @@ use simulation::Hex;
 #[derive(Component, Default)]
 pub struct AttackHighlightMarker;
 
-#[derive(Debug, Resource)]
+/// Tiles an attack can reach, each in a shade telling whether the attack can hit something there.
+#[derive(Debug, Resource, PartialEq)]
 pub struct AttackHighlights {
-    pub tiles: Vec<Hex>,
+    pub tiles: Vec<(Hex, AttackShade)>,
+}
+
+/// How strongly a tile of [AttackHighlights] is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttackShade {
+    /// Within the attack's range.
+    InRange,
+    /// Holds a valid target.
+    Target,
+    /// Holds the target the attack would hit, as it is hovered.
+    HoveredTarget,
+}
+
+impl AttackShade {
+    fn material(self, materials: &HighlightMaterials) -> Handle<StandardMaterial> {
+        match self {
+            Self::InRange => materials.attack_range.clone(),
+            Self::Target => materials.attack.clone(),
+            Self::HoveredTarget => materials.attack_hovered.clone(),
+        }
+    }
 }
 
 impl HighlightedTiles for AttackHighlights {
     fn tiles(&self) -> impl Iterator<Item = &Hex> {
-        self.tiles.iter()
+        self.tiles.iter().map(|(hex, _)| hex)
     }
 
     fn material(materials: &HighlightMaterials) -> Handle<StandardMaterial> {
         materials.attack.clone()
+    }
+
+    fn tile_materials(
+        &self,
+        materials: &HighlightMaterials,
+    ) -> impl Iterator<Item = (Hex, Handle<StandardMaterial>)> {
+        self.tiles
+            .iter()
+            .map(|(hex, shade)| (*hex, shade.material(materials)))
     }
 
     fn name<'a>() -> &'a str {

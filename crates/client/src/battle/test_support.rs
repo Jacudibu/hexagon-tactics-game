@@ -2,15 +2,15 @@
 
 use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
-use crate::battle::unit_actions::SelectedUnitAction;
+use crate::battle::unit_actions::{AttackMode, SelectedUnitAction};
 use crate::battle::{PlaceUnitCommand, StartBattleCommand, StartTurnsCommand};
-use crate::data::MonsterManifest;
+use crate::data::{MonsterManifest, SkillManifest};
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
     BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id,
-    Monster, Run, STARTING_SQUAD_SIZE, SpawnSide, SpawnTiles, TeamId, TeamOwner, TileData,
+    Monster, Run, STARTING_SQUAD_SIZE, Skill, SpawnSide, SpawnTiles, TeamId, TeamOwner, TileData,
     UnitClass, UnitDefinitions, UnitRace, Weapon,
 };
 
@@ -34,6 +34,27 @@ fn monsters() -> Definitions<Monster> {
             base_stats: stats(),
             base_attack: 1,
             skills: Vec::new(),
+        },
+    )])
+}
+
+/// The skill every squad unit knows, through its sword.
+pub(super) const MELEE_ATTACK: Id<Skill> = Id::from_name("Melee Attack");
+
+/// [MELEE_ATTACK], for 2 AP, on enemies, reaching across the whole map of [map] so tests need not
+/// move the units first.
+fn skills() -> Definitions<Skill> {
+    Definitions::from_iter([(
+        MELEE_ATTACK,
+        Skill {
+            name: "Melee Attack".to_string(),
+            description: String::new(),
+            ap_cost: 2,
+            min_range: 1,
+            max_range: 6,
+            can_target_enemies: true,
+            can_target_allies: false,
+            can_target_self: false,
         },
     )])
 }
@@ -66,7 +87,7 @@ fn run(size: usize) -> Run {
             description: String::new(),
             base_stats: stats(),
             base_attack: 1,
-            basic_attack: Id::from_name("Melee Attack"),
+            basic_attack: MELEE_ATTACK,
         },
     )]);
     let definitions = UnitDefinitions {
@@ -105,6 +126,7 @@ pub(super) fn app(squad_size: usize) -> App {
     app.add_plugins((MinimalPlugins, StatesPlugin));
     app.insert_state(AppState::SquadSelection);
     app.add_sub_state::<SelectedUnitAction>();
+    app.add_computed_state::<AttackMode>();
     app.init_state::<MapState>();
     app.add_message::<LoadMapCommand>();
     app.add_message::<UnloadMapCommand>();
@@ -112,6 +134,9 @@ pub(super) fn app(squad_size: usize) -> App {
     app.insert_resource(MonsterManifest {
         definitions: monsters(),
         visuals: Default::default(),
+    });
+    app.insert_resource(SkillManifest {
+        definitions: skills(),
     });
     app.add_plugins(BattleCommandsPlugin);
     app
