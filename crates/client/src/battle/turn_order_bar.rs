@@ -1,8 +1,8 @@
 use crate::AppState;
-use crate::battle::BattleSystems;
 use crate::battle::unit_selection::UnitProxy;
 use crate::battle::unit_sprites::{team_color, unit_visuals};
 use crate::battle::unit_stat_popups::SCREEN_MARGIN;
+use crate::battle::{BattleSystems, turns_may_have_changed};
 use crate::data::{MonsterManifest, UnitClassManifest};
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
 use bevy::feathers::theme::ThemedText;
@@ -21,7 +21,8 @@ impl Plugin for TurnOrderBarPlugin {
         app.add_systems(
             Update,
             rebuild_turn_order_bar
-                .run_if(resource_exists_and_changed::<Battle>)
+                .run_if(turns_may_have_changed())
+                .run_if(resource_exists::<Battle>)
                 .run_if(in_state(AppState::Battle))
                 .after(BattleSystems::Commands),
         );

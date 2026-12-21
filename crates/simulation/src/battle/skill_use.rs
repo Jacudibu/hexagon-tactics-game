@@ -15,7 +15,7 @@
 //! works out the [SkillHit]s without changing the battle, then [Battle::use_skill] applies them. The plan
 //! already includes the caster's damage modifiers, such as a prep skill's bonus.
 
-use super::status_effects::ActiveStatusEffect;
+use super::status_effects::{ActiveStatusEffect, EndedStatusEffect};
 use super::timeline::NotEnoughActionPoints;
 use super::{Battle, BattleOutcome, BattleUnit, BattleUnitId, TurnError};
 use crate::{Condition, Definitions, GameMap, Id, Skill, StatusEffect, TargetShape, TeamId};
@@ -97,6 +97,34 @@ impl TargetRelation {
 }
 
 /// Whether `distance` lies within `skill`'s minimum and maximum range.
+/// The status effects that end when the units `hits` take their damage and the caster `id` deals it, in
+/// the order [Battle::use_skill] applies those conditions. Changes the status effects in `units`, so
+/// predicting it works on a copy.
+fn ended_by_damage(
+    units: &mut [BattleUnit],
+    id: BattleUnitId,
+    hits: &[SkillHit],
+) -> Vec<EndedStatusEffect> {
+    let mut ended = Vec::new();
+    for hit in hits.iter().filter(|hit| hit.damage > 0) {
+        if let Some(unit) = units.get_mut(hit.unit.0) {
+            ended.extend(EndedStatusEffect::of(
+                hit.unit,
+                unit.trigger(Condition::TakingDamage),
+            ));
+        }
+    }
+    if hits.iter().any(|hit| hit.damage > 0)
+        && let Some(caster) = units.get_mut(id.0)
+    {
+        ended.extend(EndedStatusEffect::of(
+            id,
+            caster.trigger(Condition::DealingDamage),
+        ));
+    }
+    ended
+}
+
 fn in_range(skill: &Skill, distance: u32) -> bool {
     (u32::from(skill.min_range)..=u32::from(skill.max_range)).contains(&distance)
 }
@@ -136,6 +164,9 @@ pub struct SkillUse {
     /// Every status effect the skill applies, to the units hit that survive, in the order of
     /// [SkillUse::hits].
     pub status_effects: Vec<AppliedStatusEffect>,
+    /// Every status effect that ends as the units hit take damage and the caster deals it, before the
+    /// skill's own status effects are applied. A status effect can end and be applied again by the same use.
+    pub ended_status_effects: Vec<EndedStatusEffect>,
     /// How the battle ends if this use of the skill decides it, or `None` if the battle goes on.
     pub outcome: Option<BattleOutcome>,
 }
@@ -264,6 +295,7 @@ impl Battle {
             .map(|hit| hit.unit)
             .collect();
         let outcome = self.outcome_if_dying(&dying);
+        let ended_status_effects = ended_by_damage(&mut self.units.clone(), id, &hits);
 
         Ok(SkillUse {
             skill: skill_id,
@@ -272,6 +304,7 @@ impl Battle {
             action_points,
             hits,
             status_effects,
+            ended_status_effects,
             outcome,
         })
     }
@@ -314,12 +347,17 @@ impl Battle {
         self.active_turn_mut(id)?
             .spend_action_points(skill_use.action_points)?;
 
+        // Keep the order of the conditions in step with ended_by_damage, which predicts what they end.
+        let mut ended = Vec::new();
         for hit in skill_use.hits.iter().filter(|hit| hit.damage > 0) {
             let Some(unit) = self.units.get_mut(hit.unit.0) else {
                 continue;
             };
             unit.unit.current_health = unit.unit.current_health.saturating_sub(hit.damage);
-            unit.trigger(Condition::TakingDamage);
+            ended.extend(EndedStatusEffect::of(
+                hit.unit,
+                unit.trigger(Condition::TakingDamage),
+            ));
             if hit.died
                 && let Some(timeline) = self.timeline.as_mut()
             {
@@ -329,8 +367,13 @@ impl Battle {
         if skill_use.hits.iter().any(|hit| hit.damage > 0)
             && let Some(caster) = self.units.get_mut(id.0)
         {
-            caster.trigger(Condition::DealingDamage);
+            ended.extend(EndedStatusEffect::of(
+                id,
+                caster.trigger(Condition::DealingDamage),
+            ));
         }
+        debug_assert_eq!(skill_use.ended_status_effects, ended);
+        skill_use.ended_status_effects = ended;
         for (unit, effect) in status_effects {
             if let Some(unit) = self.units.get_mut(unit.0) {
                 unit.apply_status_effect(effect);

@@ -11,8 +11,30 @@
 //! A unit's stats in battle are its own stats changed by the modifiers of its status effects, see
 //! [BattleUnit::stats]. Every rule reading stats in battle goes through it, so changes count right away.
 
-use super::BattleUnit;
+use super::{BattleUnit, BattleUnitId};
 use crate::{Condition, Id, Modifiers, StatusEffect, UnitStats};
+
+/// A status effect that ended on a unit: it was broken, ran out of charges or ran out of turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndedStatusEffect {
+    pub unit: BattleUnitId,
+    pub status_effect: Id<StatusEffect>,
+}
+
+impl EndedStatusEffect {
+    /// The status effects `ended` on `unit`.
+    pub(super) fn of(
+        unit: BattleUnitId,
+        ended: Vec<Id<StatusEffect>>,
+    ) -> impl Iterator<Item = EndedStatusEffect> {
+        ended
+            .into_iter()
+            .map(move |status_effect| EndedStatusEffect {
+                unit,
+                status_effect,
+            })
+    }
+}
 
 /// A status effect on a unit, with what it has left.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,7 +112,8 @@ impl BattleUnit {
     }
 
     /// `condition` happened to the unit: it breaks or consumes its status effects as they define.
-    pub(super) fn trigger(&mut self, condition: Condition) {
+    /// Returns the status effects that ended.
+    pub(super) fn trigger(&mut self, condition: Condition) -> Vec<Id<StatusEffect>> {
         for effect in &mut self.status_effects {
             if effect.broken_by.contains(&condition) {
                 effect.charges = 0;
@@ -98,17 +121,30 @@ impl BattleUnit {
                 effect.charges = effect.charges.saturating_sub(1);
             }
         }
-        self.status_effects.retain(|effect| !effect.is_over());
+        self.remove_ended_status_effects()
     }
 
     /// The unit's turn ends: the durations of its status effects tick down by 1.
-    pub(super) fn tick_status_effects(&mut self) {
+    /// Returns the status effects that ended.
+    pub(super) fn tick_status_effects(&mut self) -> Vec<Id<StatusEffect>> {
         for effect in &mut self.status_effects {
             if let Some(turns_left) = &mut effect.turns_left {
                 *turns_left = turns_left.saturating_sub(1);
             }
         }
+        self.remove_ended_status_effects()
+    }
+
+    /// Removes the status effects that are over, and returns them.
+    fn remove_ended_status_effects(&mut self) -> Vec<Id<StatusEffect>> {
+        let ended = self
+            .status_effects
+            .iter()
+            .filter(|effect| effect.is_over())
+            .map(|effect| effect.status_effect)
+            .collect();
         self.status_effects.retain(|effect| !effect.is_over());
+        ended
     }
 }
 
@@ -188,7 +224,7 @@ impl From<crate::BaseStats> for Totals {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActiveStatusEffect, apply_percent, modified_stats};
+    use super::{ActiveStatusEffect, EndedStatusEffect, apply_percent, modified_stats};
     use crate::battle::tests::{MELEE, attack_battle, map, skill, skills, without_status_effects};
     use crate::battle::{AppliedStatusEffect, Battle, BattleUnitId, SkillDefinitions, SkillError};
     use crate::{
@@ -356,18 +392,44 @@ mod tests {
         assert_eq!(13, attack.hits[0].damage);
         assert_eq!(100 - 13, battle.unit(enemy).unwrap().unit.current_health);
         assert!(effects_of(&battle, unit).is_empty());
+        let consumed = vec![EndedStatusEffect {
+            unit,
+            status_effect: AIM,
+        }];
+        assert_eq!(consumed, attack.ended_status_effects);
+        assert_eq!(consumed, plan.ended_status_effects);
     }
 
     #[test]
     fn moving_breaks_aim() {
         let (mut battle, unit) = buff_battle(&[(0, 0)], &[(0, 3)]);
         use_skill(&mut battle, unit, AIM_SKILL, Hex::new(0, 0)).unwrap();
+        let plan = battle
+            .plan_move(&map(Vec::new()), unit, Hex::new(1, 0))
+            .unwrap();
 
-        battle
+        let unit_move = battle
             .move_unit(&map(Vec::new()), unit, Hex::new(1, 0))
             .unwrap();
 
         assert!(effects_of(&battle, unit).is_empty());
+        let broken = vec![EndedStatusEffect {
+            unit,
+            status_effect: AIM,
+        }];
+        assert_eq!(broken, unit_move.ended_status_effects);
+        assert_eq!(broken, plan.ended_status_effects);
+    }
+
+    #[test]
+    fn moving_without_status_effects_to_break_reports_none_ended() {
+        let (mut battle, unit) = buff_battle(&[(0, 0)], &[(0, 3)]);
+
+        let unit_move = battle
+            .move_unit(&map(Vec::new()), unit, Hex::new(1, 0))
+            .unwrap();
+
+        assert!(unit_move.ended_status_effects.is_empty());
     }
 
     #[test]
@@ -380,7 +442,7 @@ mod tests {
             None,
         ));
 
-        use_skill(
+        let bonk = use_skill(
             &mut battle,
             unit,
             Id::from_name("Ally Bonk"),
@@ -389,6 +451,61 @@ mod tests {
         .unwrap();
 
         assert!(effects_of(&battle, ally).is_empty());
+        assert_eq!(
+            vec![EndedStatusEffect {
+                unit: ally,
+                status_effect: AIM,
+            }],
+            bonk.ended_status_effects
+        );
+    }
+
+    #[test]
+    fn a_status_effect_used_up_by_both_damage_conditions_of_one_skill_use_ends_once_as_planned() {
+        let (mut battle, unit) = buff_battle(&[(0, 0)], &[(0, 3)]);
+        let (blast, mut blast_skill) = skill("Self Blast", (0, 4), (true, false, true));
+        blast_skill.target_shape = TargetShape::Circle {
+            radius: 1,
+            falloff_percent: 0,
+        };
+        let mut skills = buff_skills();
+        skills.insert(blast, blast_skill);
+        battle.units[unit.0].unit.skills.push(blast);
+        let definition = StatusEffect {
+            name: "Fragile".to_string(),
+            description: String::new(),
+            modifiers: Modifiers::default(),
+            charges: 2,
+            consumed_by: vec![Condition::TakingDamage, Condition::DealingDamage],
+            broken_by: Vec::new(),
+        };
+        let fragile = Id::from_name("Fragile");
+        battle.units[unit.0].apply_status_effect(ActiveStatusEffect::new(
+            fragile,
+            &definition,
+            None,
+        ));
+        let plan = battle
+            .plan_skill(&map(Vec::new()), unit, blast, &skills, Hex::new(0, 0))
+            .unwrap();
+
+        let blast_use = battle
+            .use_skill(
+                &map(Vec::new()),
+                unit,
+                blast,
+                without_status_effects(&skills),
+                Hex::new(0, 0),
+            )
+            .unwrap();
+
+        let ended = vec![EndedStatusEffect {
+            unit,
+            status_effect: fragile,
+        }];
+        assert_eq!(ended, blast_use.ended_status_effects);
+        assert_eq!(ended, plan.ended_status_effects);
+        assert!(effects_of(&battle, unit).is_empty());
     }
 
     #[test]
@@ -439,7 +556,9 @@ mod tests {
         use_skill(&mut battle, unit, KILLER_INSTINCT_SKILL, Hex::new(0, 0)).unwrap();
 
         // 150 - 100 + 2 unspent AP: 70.
-        assert_eq!(enemy, battle.end_turn(unit).unwrap().unwrap().unit);
+        let first_end = battle.end_turn(unit).unwrap();
+        assert_eq!(enemy, first_end.next.unwrap().unit);
+        assert!(first_end.ended_status_effects.is_empty());
         assert_eq!(vec![KILLER_INSTINCT], effects_of(&battle, unit));
         assert_eq!(
             Some(1),
@@ -447,13 +566,20 @@ mod tests {
         );
 
         // After one tick at the speed of 60, not 50: 130.
-        assert_eq!(unit, battle.end_turn(enemy).unwrap().unwrap().unit);
+        assert_eq!(unit, battle.end_turn(enemy).unwrap().next.unwrap().unit);
         assert_eq!(Some(130), battle.charge_time(unit));
         assert_eq!(vec![KILLER_INSTINCT], effects_of(&battle, unit));
 
-        battle.end_turn(unit).unwrap();
+        let last_end = battle.end_turn(unit).unwrap();
         assert!(effects_of(&battle, unit).is_empty());
         assert_eq!(50, battle.unit(unit).unwrap().stats().speed);
+        assert_eq!(
+            vec![EndedStatusEffect {
+                unit,
+                status_effect: KILLER_INSTINCT,
+            }],
+            last_end.ended_status_effects
+        );
     }
 
     #[test]

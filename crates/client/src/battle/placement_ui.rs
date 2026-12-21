@@ -3,12 +3,13 @@ use crate::battle::unit_selection::Selected;
 use crate::battle::unit_sprites::UnitEntity;
 use crate::battle::unit_stat_popups::SelectedUnitActions;
 use crate::battle::{
-    BattleSystems, PlaceUnitCommand, RemoveUnitCommand, StartTurnsCommand, UnitPlaced,
-    in_battle_phase,
+    BattleStarted, BattleSystems, PlaceUnitCommand, RemoveUnitCommand, StartTurnsCommand,
+    TurnsStarted, UnitPlaced, UnitRemoved, in_battle_phase,
 };
 use crate::data::{UnitClassManifest, UnitRaceManifest};
 use crate::map::{OnTileClicked, PlayerSpawnHighlights};
 use crate::unit_description::describe_kind;
+use bevy::ecs::schedule::SystemCondition;
 use bevy::feathers::constants::{fonts, size};
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
 use bevy::feathers::font_styles::InheritableFont;
@@ -51,9 +52,12 @@ impl Plugin for PlacementUiPlugin {
             (
                 forget_placed_pick.run_if(on_message::<UnitPlaced>),
                 (
-                    update_spawn_highlights.run_if(resource_exists_and_changed::<Battle>),
-                    rebuild_unit_list,
-                    rebuild_start_battle_button.run_if(resource_exists_and_changed::<Battle>),
+                    update_spawn_highlights.run_if(placements_may_have_changed()),
+                    rebuild_unit_list.run_if(
+                        placements_may_have_changed()
+                            .or_eager(resource_exists_and_changed::<PickedUnit>),
+                    ),
+                    rebuild_start_battle_button.run_if(placements_may_have_changed()),
                 ),
             )
                 .chain()
@@ -69,6 +73,14 @@ impl Plugin for PlacementUiPlugin {
                 .after(BattleSystems::Selection),
         );
     }
+}
+
+/// Run condition: a result message reports a change to which units are placed or to the battle's phase.
+fn placements_may_have_changed() -> impl SystemCondition<()> {
+    on_message::<BattleStarted>
+        .or_eager(on_message::<UnitPlaced>)
+        .or_eager(on_message::<UnitRemoved>)
+        .or_eager(on_message::<TurnsStarted>)
 }
 
 /// The squad unit picked from the list, which a click on a free player spawn position places.
@@ -236,10 +248,6 @@ fn rebuild_unit_list(
     classes: Res<UnitClassManifest>,
     races: Res<UnitRaceManifest>,
 ) {
-    if !battle.is_changed() && !picked.is_changed() {
-        return;
-    }
-
     let root = root.entity();
     commands.entity(root).despawn_related::<Children>();
 
@@ -366,7 +374,9 @@ fn start_turns(_activate: On<Activate>, mut start: MessageWriter<StartTurnsComma
 
 #[cfg(test)]
 mod tests {
-    use super::{remove_selected_unit, start_turns, update_spawn_highlights};
+    use super::{
+        placements_may_have_changed, remove_selected_unit, start_turns, update_spawn_highlights,
+    };
     use crate::battle::test_support::{battle_app, first_squad_unit, place_squad, turns_app};
     use crate::battle::unit_selection::Selected;
     use crate::battle::unit_sprites::UnitEntity;
@@ -447,7 +457,7 @@ mod tests {
         app.add_systems(
             Update,
             update_spawn_highlights
-                .run_if(resource_exists_and_changed::<Battle>)
+                .run_if(placements_may_have_changed())
                 .after(BattleSystems::Commands),
         );
         app.update();

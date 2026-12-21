@@ -1,7 +1,7 @@
 use crate::AppState;
-use crate::battle::BattleSystems;
 use crate::battle::unit_selection::{Hovered, Selected};
 use crate::battle::unit_sprites::UnitEntity;
+use crate::battle::{BattleSystems, UnitsChanged};
 use crate::data::{
     SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest, WeaponManifest,
 };
@@ -106,19 +106,23 @@ fn marked_unit<'a, T: Component>(
         .map(|battle_unit| (entity, battle_unit))
 }
 
-/// Shows the popup of the hovered unit, rebuilt when another unit is hovered or the battle changes.
+/// Shows the popup of the hovered unit, rebuilt when another unit is hovered or a unit changed, see
+/// [UnitsChanged].
+#[expect(clippy::too_many_arguments, reason = "a Bevy system")]
 fn update_hover_popup(
     mut commands: Commands,
     hovered: Query<(Entity, &UnitEntity), With<Hovered>>,
     popups: Query<Entity, With<HoverPopup>>,
     battle: Res<Battle>,
+    mut units_changed: UnitsChanged,
     texts: UnitTexts,
     window: Single<&Window, With<PrimaryWindow>>,
     mut shown: Local<Option<Entity>>,
 ) {
+    let changed = units_changed.any();
     let unit = marked_unit(&hovered, &battle);
     let entity = unit.map(|(entity, _)| entity);
-    if entity == *shown && !battle.is_changed() {
+    if entity == *shown && !changed {
         return;
     }
     *shown = entity;
@@ -158,18 +162,21 @@ fn popup_position(cursor: Vec2, popup_size: Vec2, screen_size: Vec2) -> Vec2 {
     Vec2::select(fits, below_right, above_left.max(Vec2::ZERO))
 }
 
-/// Shows the card of the selected unit, rebuilt when another unit is selected or the battle changes.
+/// Shows the card of the selected unit, rebuilt when another unit is selected or a unit changed, see
+/// [UnitsChanged].
 fn update_selected_unit_card(
     mut commands: Commands,
     selected: Query<(Entity, &UnitEntity), With<Selected>>,
     card_parent: Single<Entity, With<SelectedUnitCard>>,
     battle: Res<Battle>,
+    mut units_changed: UnitsChanged,
     texts: UnitTexts,
     mut shown: Local<Option<Entity>>,
 ) {
+    let changed = units_changed.any();
     let unit = marked_unit(&selected, &battle);
     let entity = unit.map(|(entity, _)| entity);
-    if entity == *shown && !battle.is_changed() {
+    if entity == *shown && !changed {
         return;
     }
     *shown = entity;

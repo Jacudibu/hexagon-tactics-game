@@ -14,7 +14,7 @@ use hexx::Hex;
 pub use movement::{MAX_FLUID_DEPTH, MOVEMENT_COST};
 use movement::{MovementCost, max_steps, movement_cost};
 pub use skill_use::{AppliedStatusEffect, SkillDefinitions, SkillError, SkillHit, SkillUse};
-pub use status_effects::ActiveStatusEffect;
+pub use status_effects::{ActiveStatusEffect, EndedStatusEffect};
 use std::fmt::{Display, Formatter};
 pub use timeline::{
     ACTION_POINTS_PER_TURN, CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, TURN_THRESHOLD, Turn,
@@ -378,23 +378,42 @@ impl Battle {
             .unwrap_or_default()
     }
 
-    /// Ends the turn of the active unit `id` and starts the next unit's turn, which is returned.
+    /// Ends the turn of the active unit `id` and starts the next unit's turn, see [TurnEnd].
     /// See [END_TURN_COST] and [CHARGE_PER_UNSPENT_ACTION_POINT] for what ending a turn costs.
     ///
     /// The durations of the unit's status effects tick down before the next turn is picked, so a status
     /// effect ending now no longer changes the turn order.
     ///
     /// Nothing changes if ending fails.
-    pub fn end_turn(&mut self, id: BattleUnitId) -> Result<Option<Turn>, TurnError> {
+    pub fn end_turn(&mut self, id: BattleUnitId) -> Result<TurnEnd, TurnError> {
         self.active_turn_mut(id)?;
-        if let Some(unit) = self.units.get_mut(id.0) {
-            unit.tick_status_effects();
+        if self.timeline.is_none() {
+            return Err(TurnError::TurnsNotStarted);
         }
-        self.timeline
+        let ended = self
+            .units
+            .get_mut(id.0)
+            .map(BattleUnit::tick_status_effects)
+            .unwrap_or_default();
+        let next = self
+            .timeline
             .as_mut()
             .ok_or(TurnError::TurnsNotStarted)?
-            .end_turn(id, &self.units)
+            .end_turn(id, &self.units)?;
+        Ok(TurnEnd {
+            next,
+            ended_status_effects: EndedStatusEffect::of(id, ended).collect(),
+        })
     }
+}
+
+/// The end of a unit's turn, and what it led to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnEnd {
+    /// The turn that starts next, `None` only if no unit can act anymore.
+    pub next: Option<Turn>,
+    /// The status effects of the unit that ran out of turns.
+    pub ended_status_effects: Vec<EndedStatusEffect>,
 }
 
 /// A move of the active unit along a path, and what it costs.
@@ -404,6 +423,8 @@ pub struct UnitMove {
     pub path: Vec<Hex>,
     /// The action points spent on steps that the movement left in the turn did not cover.
     pub action_points: u32,
+    /// The unit's status effects that moving ends, see [Condition::Move].
+    pub ended_status_effects: Vec<EndedStatusEffect>,
 }
 
 /// A tile the active unit can move to, and the action points that move costs.
@@ -439,7 +460,7 @@ impl Battle {
         id: BattleUnitId,
         to: Hex,
     ) -> Result<UnitMove, MoveError> {
-        let (unit_move, cost) = self.plan(map, id, to)?;
+        let (mut unit_move, cost) = self.plan(map, id, to)?;
 
         let turn = self.active_turn_mut(id)?;
         turn.spend_action_points(cost.action_points)?;
@@ -453,7 +474,10 @@ impl Battle {
             placement.hex = to;
         }
         if let Some(unit) = self.units.get_mut(id.0) {
-            unit.trigger(Condition::Move);
+            let ended: Vec<EndedStatusEffect> =
+                EndedStatusEffect::of(id, unit.trigger(Condition::Move)).collect();
+            debug_assert_eq!(unit_move.ended_status_effects, ended);
+            unit_move.ended_status_effects = ended;
         }
         Ok(unit_move)
     }
@@ -475,6 +499,8 @@ impl Battle {
         let unit_move = UnitMove {
             path: path.into_tiles(),
             action_points: cost.action_points,
+            ended_status_effects: EndedStatusEffect::of(id, unit.clone().trigger(Condition::Move))
+                .collect(),
         };
         Ok((unit_move, cost))
     }
@@ -1359,7 +1385,7 @@ mod tests {
         let expected_next = battle.upcoming_turns(2)[1];
         let charge_time = battle.charge_time(first.unit).unwrap();
 
-        let next = battle.end_turn(first.unit).unwrap();
+        let next = battle.end_turn(first.unit).unwrap().next;
 
         assert_eq!(
             Some(Turn {

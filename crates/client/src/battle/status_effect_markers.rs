@@ -1,26 +1,26 @@
 use crate::AppState;
-use crate::battle::BattleSystems;
-use crate::battle::unit_sprites::{UnitEntity, UnitSprite, UnitSpriteRef};
+use crate::battle::unit_sprites::{UnitEntities, UnitEntity, UnitSprite, UnitSpriteRef};
+use crate::battle::{
+    BattleStarted, BattleSystems, SkillUsed, StatusEffectApplied, StatusEffectEnded, UnitPlaced,
+};
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use simulation::Battle;
+use simulation::{Battle, BattleUnitId};
+use std::collections::HashSet;
 
 /// A living unit with active status effects has a small golden gem floating above its sprite. Which
 /// status effects it has is shown in its popup and panel.
+///
+/// Markers are only updated for the units whose status effects or life a result message reports changed.
 pub(super) struct StatusEffectMarkersPlugin;
 impl Plugin for StatusEffectMarkersPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, create_marker_assets);
         app.add_systems(
             Update,
-            (
-                update_status_effect_markers
-                    .run_if(resource_exists_and_changed::<Battle>)
-                    .after(BattleSystems::UnitEntities),
-                float_above_sprites,
-            )
-                .chain()
-                .run_if(in_state(AppState::Battle)),
+            status_effect_marker_systems().run_if(in_state(AppState::Battle)),
         );
     }
 }
@@ -81,16 +81,78 @@ fn create_marker_assets(
     });
 }
 
-/// Gives every living unit with active status effects a marker, and takes it from every other unit.
+/// Updates the markers once the unit entities are in step with the [Battle], then keeps them above the
+/// sprites.
+fn status_effect_marker_systems() -> ScheduleConfigs<ScheduleSystem> {
+    (
+        update_status_effect_markers
+            .run_if(
+                on_message::<BattleStarted>
+                    .or_eager(on_message::<UnitPlaced>)
+                    .or_eager(on_message::<StatusEffectApplied>)
+                    .or_eager(on_message::<StatusEffectEnded>)
+                    .or_eager(on_message::<SkillUsed>),
+            )
+            .run_if(resource_exists::<Battle>)
+            .after(BattleSystems::UnitEntities),
+        float_above_sprites,
+    )
+        .chain()
+        .into_configs()
+}
+
+/// The result messages that can change whether a unit should have a marker.
+#[derive(SystemParam)]
+struct MarkerChanges<'w, 's> {
+    started: MessageReader<'w, 's, BattleStarted>,
+    placed: MessageReader<'w, 's, UnitPlaced>,
+    applied: MessageReader<'w, 's, StatusEffectApplied>,
+    ended: MessageReader<'w, 's, StatusEffectEnded>,
+    used: MessageReader<'w, 's, SkillUsed>,
+}
+
+impl MarkerChanges<'_, '_> {
+    /// The units whose status effects or life changed: all placed units at the start of the battle, units
+    /// placed since, and every unit that gained or lost a status effect or died.
+    fn units(&mut self, battle: &Battle) -> HashSet<BattleUnitId> {
+        let mut units = HashSet::new();
+        if self.started.read().count() > 0 {
+            units.extend(battle.placed_units().map(|(unit, _)| unit));
+        }
+        units.extend(self.placed.read().map(|placed| placed.unit));
+        units.extend(self.applied.read().map(|applied| applied.unit));
+        units.extend(self.ended.read().map(|ended| ended.unit));
+        // Dead units lose their marker, whatever status effects they had.
+        units.extend(
+            self.used
+                .read()
+                .flat_map(|used| &used.hits)
+                .filter(|hit| hit.died)
+                .map(|hit| hit.unit),
+        );
+        units
+    }
+}
+
+/// Gives the units reported by [MarkerChanges] a marker if they live and have active status effects, and
+/// takes it from them otherwise.
 fn update_status_effect_markers(
     mut commands: Commands,
+    mut changes: MarkerChanges,
     battle: Res<Battle>,
     assets: Res<StatusEffectMarkerAssets>,
-    units: Query<(Entity, &UnitEntity, Option<&StatusEffectMarkerRef>)>,
+    unit_entities: Res<UnitEntities>,
+    markers: Query<Option<&StatusEffectMarkerRef>, With<UnitEntity>>,
 ) {
-    for (entity, unit_entity, marker) in &units {
+    for unit in changes.units(&battle) {
+        let Some(entity) = unit_entities.get(unit) else {
+            continue;
+        };
+        let Ok(marker) = markers.get(entity) else {
+            continue;
+        };
         let wanted = battle
-            .unit(unit_entity.unit)
+            .unit(unit)
             .is_some_and(|unit| unit.is_alive() && !unit.status_effects().is_empty());
         match (wanted, marker) {
             (true, None) => {
@@ -137,13 +199,14 @@ fn float_above_sprites(
 mod tests {
     use super::{
         StatusEffectMarkerAssets, StatusEffectMarkerOf, StatusEffectMarkerRef,
-        update_status_effect_markers,
+        status_effect_marker_systems,
     };
-    use crate::battle::test_support::{AIM, MELEE_ATTACK, enemy_positions, turns_app};
+    use crate::battle::test_support::{AIM, AIM_EFFECT, MELEE_ATTACK, enemy_positions, turns_app};
     use crate::battle::unit_sprites::UnitEntity;
-    use crate::battle::{BattleSystems, UseSkillCommand};
+    use crate::battle::{MoveUnitCommand, StatusEffectEnded, UseSkillCommand};
+    use bevy::ecs::message::Messages;
     use bevy::prelude::*;
-    use simulation::{Battle, BattleUnitId};
+    use simulation::{Battle, BattleUnitId, GameMap};
 
     /// A battle in the active squad unit's turn, with an entity for every placed unit and markers kept up
     /// to date.
@@ -153,12 +216,7 @@ mod tests {
             mesh: Handle::default(),
             material: Handle::default(),
         });
-        app.add_systems(
-            Update,
-            update_status_effect_markers
-                .run_if(resource_exists_and_changed::<Battle>)
-                .after(BattleSystems::UnitEntities),
-        );
+        app.add_systems(Update, status_effect_marker_systems());
         let units: Vec<BattleUnitId> = app
             .world()
             .resource::<Battle>()
@@ -191,6 +249,33 @@ mod tests {
         let mut app = app();
 
         assert!(marked(&mut app).is_empty());
+    }
+
+    #[test]
+    fn moving_takes_the_marker_of_a_unit_whose_aim_it_breaks() {
+        let mut app = app();
+        let unit = active(&app);
+        let own_tile = app.world().resource::<Battle>().position(unit).unwrap();
+        app.world_mut().write_message(UseSkillCommand {
+            unit,
+            skill: AIM,
+            target: own_tile,
+        });
+        app.update();
+        assert_eq!(vec![unit], marked(&mut app));
+        let battle = app.world().resource::<Battle>();
+        let to = battle.reachable_tiles(app.world().resource::<GameMap>(), unit)[0].hex;
+
+        app.world_mut().write_message(MoveUnitCommand { unit, to });
+        app.update();
+
+        assert!(marked(&mut app).is_empty());
+        let ended = app.world().resource::<Messages<StatusEffectEnded>>();
+        let ended: Vec<_> = ended
+            .iter_current_update_messages()
+            .map(|ended| (ended.unit, ended.status_effect))
+            .collect();
+        assert_eq!(vec![(unit, AIM_EFFECT)], ended);
     }
 
     #[test]
