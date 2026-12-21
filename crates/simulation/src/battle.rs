@@ -1,3 +1,4 @@
+mod ai;
 mod movement;
 mod skill_use;
 mod status_effects;
@@ -7,6 +8,7 @@ use crate::pathfinding::{FindPathParams, Occupant, Occupants, find_path, reachab
 use crate::{
     Condition, Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit,
 };
+pub use ai::AiCommand;
 use hexx::Hex;
 pub use movement::{MAX_FLUID_DEPTH, MOVEMENT_COST};
 use movement::{MovementCost, max_steps, movement_cost};
@@ -1657,7 +1659,7 @@ mod tests {
     }
 
     /// Adds a further enemy with the same stats as the first one on the tile at `hex`, in the turn order.
-    fn add_enemy(battle: &mut Battle, hex: Hex) -> BattleUnitId {
+    pub(super) fn add_enemy(battle: &mut Battle, hex: Hex) -> BattleUnitId {
         let (first_enemy, _) = battle
             .units()
             .find(|(_, unit)| unit.team == TeamId::Enemy)

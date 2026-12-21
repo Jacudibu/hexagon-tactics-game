@@ -380,6 +380,29 @@ impl Battle {
         Ok(skill)
     }
 
+    /// A tile on which the unit `id`, if it stood on the tile at `from`, could use `skill` so that it hits the
+    /// unit `target`, ignoring whose turn it is and the action points. `None` if there is none.
+    ///
+    /// The target's own tile comes first, then the tiles farther from it.
+    pub(super) fn attack_target_tile(
+        &self,
+        map: &GameMap,
+        id: BattleUnitId,
+        skill: &Skill,
+        from: Hex,
+        target: BattleUnitId,
+    ) -> Option<Hex> {
+        self.check_hit(id, skill, target).ok()?;
+        let target_hex = self.position(target)?;
+        skill
+            .target_shape
+            .covered_tiles(target_hex)
+            .into_iter()
+            .find(|hex| {
+                map.get_tile(*hex).is_some() && in_range(skill, from.unsigned_distance_to(*hex))
+            })
+    }
+
     /// Whether `skill` used by the unit `id` can hit the unit `target`: a living one its targeting flags
     /// allow.
     fn check_hit(
