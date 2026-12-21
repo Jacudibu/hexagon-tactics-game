@@ -9,7 +9,7 @@ use std::collections::HashMap;
 pub struct LoadPlugin;
 impl Plugin for LoadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (load_materials, load_meshes, load_sprites));
+        app.add_systems(Startup, (load_materials, load_meshes));
     }
 }
 
@@ -68,14 +68,6 @@ impl FluidSides {
     pub fn all_combinations() -> impl Iterator<Item = Self> {
         (1..=Self::ALL.0).map(Self)
     }
-}
-
-#[derive(Debug, Resource)]
-pub struct TestCharacterSprites {
-    pub _test: Handle<Image>,
-    pub _test_dead: Handle<Image>,
-    pub _test_monster: Handle<Image>,
-    pub _test_monster_dead: Handle<Image>,
 }
 
 pub fn load_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
@@ -252,21 +244,6 @@ pub fn load_materials(
             ..default()
         }),
     });
-}
-
-pub fn load_sprites(mut commands: Commands, asset_server: Res<AssetServer>) {
-    let test = asset_server.load("sprites/test_character.png");
-    let test_dead = asset_server.load("sprites/test_character_dead.png");
-    let test_monster = asset_server.load("sprites/slime.png");
-    let test_monster_dead = asset_server.load("sprites/slime_dead.png");
-
-    commands.insert_resource(TestCharacterSprites {
-        _test: test,
-        _test_dead: test_dead,
-        _test_monster: test_monster,
-        _test_monster_dead: test_monster_dead,
-    });
-    // commands.insert_resource(GameData::load());
 }
 
 #[cfg(test)]
