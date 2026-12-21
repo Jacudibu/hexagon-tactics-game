@@ -1,4 +1,6 @@
 use crate::{BaseStats, Id};
+use hexx::Hex;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// All definitions of one kind, such as every [TileSurfaceData], keyed by their [Id].
@@ -101,8 +103,40 @@ pub struct Skill {
     pub can_target_enemies: bool,
     /// Whether the skill can target other units of the caster's team. The caster itself is not covered.
     pub can_target_allies: bool,
-    /// Whether the skill can target the caster itself. That needs a `min_range` of 0, too.
+    /// Whether the skill can target the caster itself. A [TargetShape::Tile] skill targeting the caster
+    /// needs a `min_range` of 0, too.
     pub can_target_self: bool,
+    /// Which tiles around the target tile the skill covers.
+    pub target_shape: TargetShape,
+    /// How much of the caster's attack damage the skill deals, in percent.
+    pub damage_percent: u16,
+}
+
+/// Which tiles a skill covers around the tile it is used on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TargetShape {
+    /// Only the target tile, which must hold a unit the skill can target.
+    Tile,
+    /// Every tile within `radius` steps of the target tile, which may be empty.
+    ///
+    /// Damage falls off by `falloff_percent` percentage points for each step between a unit hit and the
+    /// target tile. A negative falloff increases the damage towards the edge.
+    Circle { radius: u8, falloff_percent: i8 },
+}
+
+impl TargetShape {
+    /// Every tile the shape covers around `center`, whether it is on a map or not: the center first, then
+    /// the tiles farther out.
+    #[must_use]
+    pub fn covered_tiles(self, center: Hex) -> Vec<Hex> {
+        let radius = match self {
+            Self::Tile => 0,
+            Self::Circle { radius, .. } => u32::from(radius),
+        };
+        let mut tiles: Vec<Hex> = center.range(radius).collect();
+        tiles.sort_by_key(|hex| (center.unsigned_distance_to(*hex), hex.x, hex.y));
+        tiles
+    }
 }
 
 /// A weapon wielded by a humanoid unit.

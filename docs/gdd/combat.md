@@ -31,17 +31,25 @@
   - [x] Entering move mode selects the active unit again. In move mode, clicking does not select other units; hovering them and their popups still work
   - [x] The unit walks along the path at 2 tiles per second, in a straight line from tile to tile, height changes included. Input is blocked while it walks
 - [x] The active unit attacks with its skills, spending AP (see "To try: action points" below)
-  - [x] Using a skill goes through a command, answered with the target, the damage dealt and whether the target died
+  - [x] Using a skill goes through a command, answered with the target tile and every unit hit, with the damage dealt and whether it died
   - [x] Only the active unit uses skills, only skills it knows, and only with enough AP left; the skill's AP cost is spent. A unit can use skills several times per turn while it has the AP
-  - [x] Targeting flags in the skill data decide whom a skill can target: `can_target_enemies`, `can_target_allies` and `can_target_self`. Allies and enemies are decided by team; the caster is only covered by `can_target_self`, not by `can_target_allies` (a skill targeting the caster also needs a minimum range of 0). For now, Melee Attack, Ranged Attack and Fireball only target enemies
-  - [x] For now, every skill hits a single target: a living unit on the target tile that the skill's flags allow, within the skill's minimum and maximum hex distance of the caster. Empty tiles cannot be targeted. Height and line of sight do not matter
-  - [x] Damage (placeholder formula): base attack + strength, where the base attack is the weapon's for humanoids and the monster's own for monsters. There is no defense for now. The damage dealt is not capped at the target's health
+  - [x] Targeting flags in the skill data decide whom a skill can target: `can_target_enemies`, `can_target_allies` and `can_target_self`. Allies and enemies are decided by team; the caster is only covered by `can_target_self`, not by `can_target_allies` (a single target skill targeting the caster also needs a minimum range of 0). For now, Melee Attack and Ranged Attack only target enemies; Fireball hits enemies, allies and the caster
+  - [x] A skill is used on a map tile within its minimum and maximum hex distance of the caster. Height and line of sight do not matter
+  - [x] Every skill has a target shape in its data, which decides what it hits:
+    - [x] `Tile`: a single target, the living unit on the target tile, which the skill's flags must allow. Empty tiles cannot be targeted
+    - [x] `Circle { radius, falloff_percent }`: every living unit within `radius` steps of the target tile that the skill's flags allow; the caster only with `can_target_self`. Any tile in range can be targeted, empty ones included. A radius of 0 logs a warning when the skill data is loaded
+    - Further shapes (lines, semi-circles) come later
+  - [x] Damage (placeholder formula): (base attack + strength) × the skill's `damage_percent` / 100, where the base attack is the weapon's for humanoids and the monster's own for monsters. There is no defense for now. The damage dealt is not capped at the target's health
+  - [x] A circle's damage falls off by `falloff_percent` percentage points for each step between the unit hit and the target tile, subtracted from `damage_percent`: with 100 % and a falloff of 33, a unit one step away takes 67 %, two steps away 34 %. A negative falloff increases the damage towards the edge
+  - [x] Damage is rounded up and is always at least 1
+  - [x] Corpses take no damage
   - [x] A unit at 0 health dies: it leaves the turn order and stays on its tile as a corpse
   - [x] Corpses block their tile: no unit can move through one or end a move on it
   - [x] Corpses show the unit's dead sprite, defined next to its living sprite in the class and monster data, and can still be hovered and selected
   - [x] Each skill of the active unit has a button next to "Move", disabled while the unit cannot afford the skill. Clicking one enters its attack mode; clicking it again or right-clicking leaves it. Only one of move mode and the attack modes is active at a time, and the unit stays in attack mode after attacking. Entering an attack mode selects the active unit again, as entering move mode does
-  - [x] In attack mode, the tiles within the skill's range are highlighted in a light red, the tiles with a valid target in a stronger red, and a hovered valid target that the unit can afford to attack in the strongest red, marking what the attack would hit. Clicking a valid target uses the skill on it
-  - [x] Dealt damage floats up from the target as a number, which does not block input (placeholder timing: it rises for 1.2 seconds)
+  - [x] In attack mode, the tiles within the skill's range are highlighted in a light red; for a single target skill, the tiles with a valid target in a stronger red. Hovering a valid target tile that the unit can afford to use the skill on shows the tiles the skill would cover in the strongest red, also beyond its range. Clicking a valid target tile uses the skill on it
+  - [x] While a valid target tile is hovered, every unit the skill would hit gets a red outline, which shows over the selection and hover outlines
+  - [x] Dealt damage floats up from every unit hit as a number, which does not block input (placeholder timing: it rises for 1.2 seconds)
 - [ ] Actions carry a time penalty that affects when the unit acts next
 - [x] Visible turn order bar
   - At the top center of the screen, showing the next 8 turns, starting with the active unit. Fast units can appear more than once

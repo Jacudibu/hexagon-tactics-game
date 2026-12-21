@@ -25,7 +25,8 @@ pub use battle::{
     SkillUse, StartTurnsError, TURN_THRESHOLD, Turn, TurnError, UnitMove,
 };
 pub use definitions::{
-    Definitions, FluidData, Monster, Skill, TileSurfaceData, UnitClass, UnitRace, Weapon,
+    Definitions, FluidData, Monster, Skill, TargetShape, TileSurfaceData, UnitClass, UnitRace,
+    Weapon,
 };
 pub use game_map::{Fluid, GameMap, TileData};
 pub use hexx::Hex;

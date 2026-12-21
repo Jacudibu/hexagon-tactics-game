@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use simulation::{
     BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id,
-    Monster, Run, STARTING_SQUAD_SIZE, Skill, SpawnSide, SpawnTiles, TeamId, TeamOwner, TileData,
-    UnitClass, UnitDefinitions, UnitRace, Weapon,
+    Monster, Run, STARTING_SQUAD_SIZE, Skill, SpawnSide, SpawnTiles, TargetShape, TeamId,
+    TeamOwner, TileData, UnitClass, UnitDefinitions, UnitRace, Weapon,
 };
 
 fn stats() -> BaseStats {
@@ -41,22 +41,48 @@ fn monsters() -> Definitions<Monster> {
 /// The skill every squad unit knows, through its sword.
 pub(super) const MELEE_ATTACK: Id<Skill> = Id::from_name("Melee Attack");
 
+/// The skill every squad unit knows through its class, hitting everyone in a circle.
+pub(super) const FIREBALL: Id<Skill> = Id::from_name("Fireball");
+
 /// [MELEE_ATTACK], for 2 AP, on enemies, reaching across the whole map of [map] so tests need not
-/// move the units first.
+/// move the units first, and [FIREBALL], for 2 AP, hitting everyone in a circle of radius 1 around any tile
+/// within the same range.
 fn skills() -> Definitions<Skill> {
-    Definitions::from_iter([(
-        MELEE_ATTACK,
-        Skill {
-            name: "Melee Attack".to_string(),
-            description: String::new(),
-            ap_cost: 2,
-            min_range: 1,
-            max_range: 6,
-            can_target_enemies: true,
-            can_target_allies: false,
-            can_target_self: false,
-        },
-    )])
+    Definitions::from_iter([
+        (
+            MELEE_ATTACK,
+            Skill {
+                name: "Melee Attack".to_string(),
+                description: String::new(),
+                ap_cost: 2,
+                min_range: 1,
+                max_range: 6,
+                can_target_enemies: true,
+                can_target_allies: false,
+                can_target_self: false,
+                target_shape: TargetShape::Tile,
+                damage_percent: 100,
+            },
+        ),
+        (
+            FIREBALL,
+            Skill {
+                name: "Fireball".to_string(),
+                description: String::new(),
+                ap_cost: 2,
+                min_range: 1,
+                max_range: 6,
+                can_target_enemies: true,
+                can_target_allies: true,
+                can_target_self: true,
+                target_shape: TargetShape::Circle {
+                    radius: 1,
+                    falloff_percent: 33,
+                },
+                damage_percent: 100,
+            },
+        ),
+    ])
 }
 
 /// A run whose squad holds `size` units.
@@ -68,7 +94,7 @@ fn run(size: usize) -> Run {
             description: String::new(),
             base_stats: stats(),
             starting_weapon: Id::from_name("Sword"),
-            starting_skills: Vec::new(),
+            starting_skills: vec![FIREBALL],
         },
     )]);
     let races = Definitions::from_iter([(

@@ -93,7 +93,7 @@ fn describe_range(min: u8, max: u8) -> String {
 mod tests {
     use super::{describe_attacks, describe_battle_stats, describe_unit};
     use simulation::{
-        BaseStats, Definitions, Id, Monster, Skill, Unit, UnitClass, UnitRace, Weapon,
+        BaseStats, Definitions, Id, Monster, Skill, TargetShape, Unit, UnitClass, UnitRace, Weapon,
     };
 
     fn stats(health: i32, speed: i32) -> BaseStats {
@@ -157,6 +157,8 @@ mod tests {
                 can_target_enemies: true,
                 can_target_allies: false,
                 can_target_self: false,
+                target_shape: TargetShape::Tile,
+                damage_percent: 100,
             },
         )
     }
