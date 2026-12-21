@@ -7,6 +7,9 @@
             ap_cost: 2,
             min_range: 1,
             max_range: 1,
+            can_target_enemies: true,
+            can_target_allies: false,
+            can_target_self: false,
         ),
         (
             name: "Ranged Attack",
@@ -14,6 +17,9 @@
             ap_cost: 2,
             min_range: 2,
             max_range: 4,
+            can_target_enemies: true,
+            can_target_allies: false,
+            can_target_self: false,
         ),
         (
             name: "Fireball",
@@ -21,6 +27,9 @@
             ap_cost: 2,
             min_range: 1,
             max_range: 3,
+            can_target_enemies: true,
+            can_target_allies: false,
+            can_target_self: false,
         ),
     ]
 )

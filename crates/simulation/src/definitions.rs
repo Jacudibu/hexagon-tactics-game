@@ -97,6 +97,12 @@ pub struct Skill {
     pub min_range: u8,
     /// The farthest distance in tiles at which the skill can target something.
     pub max_range: u8,
+    /// Whether the skill can target units of another team than the caster's.
+    pub can_target_enemies: bool,
+    /// Whether the skill can target other units of the caster's team. The caster itself is not covered.
+    pub can_target_allies: bool,
+    /// Whether the skill can target the caster itself. That needs a `min_range` of 0, too.
+    pub can_target_self: bool,
 }
 
 /// A weapon wielded by a humanoid unit.
