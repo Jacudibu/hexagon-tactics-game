@@ -1,6 +1,10 @@
 use bevy::prelude::*;
 use bevy_rts_camera::{RtsCamera, RtsCameraControls, RtsCameraPlugin};
 
+/// How close the cursor gets to an edge of the screen before the camera pans that way,
+/// as a fraction of the screen height.
+pub const EDGE_PAN_WIDTH: f32 = 0.05;
+
 pub struct CameraPlugin;
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
@@ -26,6 +30,7 @@ fn setup(mut commands: Commands) {
             key_right: KeyCode::KeyD,
             button_drag: Some(MouseButton::Middle),
             button_rotate: MouseButton::Right,
+            edge_pan_width: EDGE_PAN_WIDTH,
             ..Default::default()
         },
         MainCamera {},

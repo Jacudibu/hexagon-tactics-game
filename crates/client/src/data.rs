@@ -79,7 +79,7 @@ mod tests {
             AssetPlugin::default(),
             ImagePlugin::default(),
         ));
-        app.init_asset::<StandardMaterial>();
+        app.init_asset::<crate::sprite_material::SpriteMaterial>();
         app
     }
 

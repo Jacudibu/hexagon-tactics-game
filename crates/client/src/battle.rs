@@ -1,11 +1,17 @@
 mod placement_ui;
+#[cfg(test)]
+mod test_support;
+mod unit_selection;
 mod unit_sprites;
+mod unit_stat_popups;
 
 use crate::AppState;
 use crate::battle::placement_ui::PlacementUiPlugin;
+use crate::battle::unit_selection::UnitSelectionPlugin;
 use crate::battle::unit_sprites::UnitSpritesPlugin;
+use crate::battle::unit_stat_popups::UnitStatPopupsPlugin;
 use crate::data::MonsterManifest;
-use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
+use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{Battle, BattleUnitId, GameMap, Hex, Run};
 use std::path::PathBuf;
@@ -16,11 +22,26 @@ use std::path::PathBuf;
 /// 2. Once the map is ready, the [Battle] starts with the enemies placed, or the game returns to the main menu
 /// 3. [PlaceUnitCommand] places a squad unit, answered by [UnitPlaced]
 /// 4. [RemoveUnitCommand] takes a placed squad unit off the map again, answered by [UnitRemoved]
+///
+/// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
 impl Plugin for BattlePlugin {
     fn build(&self, app: &mut App) {
+        app.configure_sets(
+            Update,
+            (
+                BattleSystems::Input,
+                BattleSystems::Commands,
+                BattleSystems::UnitEntities,
+                BattleSystems::Selection,
+            )
+                .chain()
+                .after(TilePickingSystems),
+        );
         app.add_plugins(BattleCommandsPlugin);
         app.add_plugins(UnitSpritesPlugin);
+        app.add_plugins(UnitSelectionPlugin);
+        app.add_plugins(UnitStatPopupsPlugin);
         app.add_plugins(PlacementUiPlugin);
     }
 }
@@ -61,7 +82,14 @@ impl Plugin for BattleCommandsPlugin {
 /// System sets of the battle, so its presentation can be updated after commands were handled.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 enum BattleSystems {
+    /// Clicks are turned into commands.
+    Input,
+    /// Commands change the [Battle].
     Commands,
+    /// Unit entities are spawned, moved and despawned to match the [Battle].
+    UnitEntities,
+    /// Units are hovered and selected.
+    Selection,
 }
 
 /// The map every battle is fought on, for now.
@@ -192,146 +220,15 @@ fn clean_up(mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::{
-        BattleCommandsPlugin, PlaceUnitCommand, RemoveUnitCommand, StartBattleCommand, TEST_MAP,
-        UnitPlaced, UnitRemoved,
+        PlaceUnitCommand, RemoveUnitCommand, StartBattleCommand, TEST_MAP, UnitPlaced, UnitRemoved,
     };
     use crate::AppState;
-    use crate::data::MonsterManifest;
-    use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
+    use crate::battle::test_support::{app, battle_app, first_squad_unit, load_map, map};
+    use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
-    use bevy::state::app::StatesPlugin;
-    use simulation::{
-        BaseStats, Battle, BattleUnitId, Definitions, ENEMY_MONSTER, GameMap, Hex, HexagonalMap,
-        Id, Monster, Run, STARTING_SQUAD_SIZE, SpawnSide, SpawnTiles, TileData, UnitClass,
-        UnitDefinitions, UnitRace, Weapon,
-    };
+    use simulation::{Battle, Hex, STARTING_SQUAD_SIZE, SpawnSide};
     use std::path::PathBuf;
-
-    fn stats() -> BaseStats {
-        BaseStats {
-            health: 1,
-            mana: 1,
-            movement: 1,
-            jump: 1,
-            strength: 1,
-            speed: 1,
-        }
-    }
-
-    fn monsters() -> Definitions<Monster> {
-        Definitions::from_iter([(
-            ENEMY_MONSTER,
-            Monster {
-                name: "Slime".to_string(),
-                description: String::new(),
-                base_stats: stats(),
-                base_attack: 1,
-                skills: Vec::new(),
-            },
-        )])
-    }
-
-    /// A run whose squad holds `size` units.
-    fn run(size: usize) -> Run {
-        let classes = Definitions::from_iter([(
-            Id::from_name("Knight"),
-            UnitClass {
-                name: "Knight".to_string(),
-                description: String::new(),
-                base_stats: stats(),
-                starting_weapon: Id::from_name("Sword"),
-                starting_skills: Vec::new(),
-            },
-        )]);
-        let races = Definitions::from_iter([(
-            Id::from_name("hooman"),
-            UnitRace {
-                name: "hooman".to_string(),
-                description: String::new(),
-                base_stats: stats(),
-                names: vec!["Alex".to_string()],
-            },
-        )]);
-        let weapons = Definitions::from_iter([(
-            Id::from_name("Sword"),
-            Weapon {
-                name: "Sword".to_string(),
-                description: String::new(),
-                base_stats: stats(),
-                base_attack: 1,
-                basic_attack: Id::from_name("Melee Attack"),
-            },
-        )]);
-        let definitions = UnitDefinitions {
-            classes: &classes,
-            races: &races,
-            weapons: &weapons,
-        };
-
-        let mut run = Run::start(1, definitions).unwrap();
-        for _ in 0..size {
-            run.pick(0, definitions).unwrap();
-        }
-        run
-    }
-
-    fn map(spawn_positions: Vec<SpawnTiles>) -> GameMap {
-        GameMap {
-            radius: 3,
-            tiles: HexagonalMap::new(Hex::ZERO, 3, |_| TileData {
-                height: 1,
-                surface: Id::from_name("Grass"),
-                fluid: None,
-            }),
-            spawn_positions,
-        }
-    }
-
-    fn roomy_spawn_tiles() -> SpawnTiles {
-        let row = |y| (-3..=0).map(|x| Hex::new(x, y)).collect();
-        SpawnTiles::new(row(2), row(-1)).unwrap()
-    }
-
-    /// An app running only the battle rules, without the screen, in the squad selection.
-    fn app(squad_size: usize) -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin));
-        app.insert_state(AppState::SquadSelection);
-        app.init_state::<MapState>();
-        app.add_message::<LoadMapCommand>();
-        app.add_message::<UnloadMapCommand>();
-        app.insert_resource(run(squad_size));
-        app.insert_resource(MonsterManifest {
-            definitions: monsters(),
-            visuals: Default::default(),
-        });
-        app.add_plugins(BattleCommandsPlugin);
-        app
-    }
-
-    /// What the map plugin does after a [LoadMapCommand]: the map is inserted and becomes ready.
-    fn load_map(app: &mut App, map: GameMap) {
-        app.insert_resource(map);
-        app.world_mut()
-            .resource_mut::<NextState<MapState>>()
-            .set(MapState::Ready);
-        app.update();
-    }
-
-    /// An app in a started battle on a map with plenty of spawn positions.
-    fn battle_app() -> App {
-        let mut app = app(STARTING_SQUAD_SIZE);
-        app.world_mut().write_message(StartBattleCommand);
-        app.update();
-        load_map(&mut app, map(vec![roomy_spawn_tiles()]));
-        app
-    }
-
-    fn first_squad_unit(app: &App) -> BattleUnitId {
-        let battle = app.world().resource::<Battle>();
-        battle.unplaced_squad_units().next().unwrap().0
-    }
 
     #[test]
     fn start_battle_command_opens_battle_and_loads_map() {

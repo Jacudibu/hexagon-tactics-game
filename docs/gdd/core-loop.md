@@ -15,7 +15,7 @@ Everything here is an idea unless listed under Decided.
 - [x] Battle maps are handmade, with predetermined spawn positions for the player and for enemies, in one or more sets per map
 - [x] The player places their units on their spawn positions before the battle
   - A battle uses one random set of the map's spawn positions; enemy spawn positions are not shown
-  - The player picks a unit from the list of unplaced units, then clicks a free player spawn position to place it; clicking a placed unit takes it back into the list
+  - The player picks a unit from the list of unplaced units, then clicks a free player spawn position to place it; a placed unit can be selected, and the "Remove" button below its panel takes it back into the list (no keybind for now)
   - The order units were placed in is kept: enemies count as placed before the player's units, and a unit taken back and placed again goes to the back
 - [x] The player can usually see the whole map, and the enemies and where they stand
 - [x] For now, every battle is fought on the test map against 1 to 3 slimes (random), placed on random enemy spawn positions

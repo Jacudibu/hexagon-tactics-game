@@ -41,7 +41,7 @@ pub use map_change_requests::{TileChangeRequest, TileChangedEvent};
 pub use map_highlighting::{EnemySpawnHighlights, PlayerSpawnHighlights};
 pub use map_spawning::{LoadMapCommand, UnloadMapCommand};
 pub use map_tile_picking::CursorOnTile;
-pub use map_tile_picking::OnTileClicked;
+pub use map_tile_picking::{OnTileClicked, TilePickingProxy, TilePickingSystems};
 
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash, States)]
 pub enum MapState {

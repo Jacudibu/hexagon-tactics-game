@@ -1,5 +1,7 @@
 use crate::AppState;
-use crate::battle::unit_sprites::UnitSprite;
+use crate::battle::unit_selection::Selected;
+use crate::battle::unit_sprites::UnitEntity;
+use crate::battle::unit_stat_popups::SelectedUnitActions;
 use crate::battle::{BattleSystems, PlaceUnitCommand, RemoveUnitCommand, UnitPlaced};
 use crate::data::{UnitClassManifest, UnitRaceManifest};
 use crate::map::{OnTileClicked, PlayerSpawnHighlights};
@@ -9,17 +11,15 @@ use bevy::feathers::controls::{ButtonVariant, FeathersButton};
 use bevy::feathers::font_styles::InheritableFont;
 use bevy::feathers::theme::{InheritableThemeTextColor, ThemedText};
 use bevy::feathers::tokens;
-use bevy::picking::events::PointerClick;
-use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
-use simulation::{Battle, BattleUnitId, Hex, SpawnSide};
+use simulation::{Battle, BattleUnitId, SpawnSide};
 
 /// Placing the squad: the list of units still to place, the free player spawn positions and the way to battle.
 ///
 /// The player picks a unit from the list, then clicks a free player spawn position to place it.
-/// Clicking a placed squad unit, or its tile, takes it off the map again.
+/// A selected placed squad unit is taken off the map again by the "Remove" button below its panel.
 pub(super) struct PlacementUiPlugin;
 impl Plugin for PlacementUiPlugin {
     fn build(&self, app: &mut App) {
@@ -35,13 +35,11 @@ impl Plugin for PlacementUiPlugin {
 
         app.add_systems(
             Update,
-            (
-                tile_click_listener.run_if(on_message::<OnTileClicked>),
-                sprite_click_listener.run_if(on_message::<PointerClick>),
-            )
+            tile_click_listener
+                .run_if(on_message::<OnTileClicked>)
                 .run_if(resource_exists::<Battle>)
                 .run_if(in_state(AppState::Battle))
-                .before(BattleSystems::Commands),
+                .in_set(BattleSystems::Input),
         );
         app.add_systems(
             Update,
@@ -58,6 +56,13 @@ impl Plugin for PlacementUiPlugin {
                 .run_if(in_state(AppState::Battle))
                 .after(BattleSystems::Commands),
         );
+        app.add_systems(
+            Update,
+            rebuild_remove_button
+                .run_if(resource_exists::<Battle>)
+                .run_if(in_state(AppState::Battle))
+                .after(BattleSystems::Selection),
+        );
     }
 }
 
@@ -73,18 +78,18 @@ fn remove_picked_unit(mut commands: Commands) {
     commands.remove_resource::<PickedUnit>();
 }
 
-/// Takes a placed squad unit on the clicked tile off the map, or places the picked unit there.
+/// Places the picked unit on the clicked tile, if nobody stands there. Clicking a unit selects it instead.
 fn tile_click_listener(
     mut clicks: MessageReader<OnTileClicked>,
     battle: Res<Battle>,
     picked: Res<PickedUnit>,
     mut place: MessageWriter<PlaceUnitCommand>,
-    mut remove: MessageWriter<RemoveUnitCommand>,
 ) {
+    let Some(unit) = picked.0 else {
+        return;
+    };
     for click in clicks.read() {
-        if let Some(unit) = placed_squad_unit_at(&battle, click.tile) {
-            remove.write(RemoveUnitCommand { unit });
-        } else if let Some(unit) = picked.0 {
+        if battle.unit_at(click.tile).is_none() {
             place.write(PlaceUnitCommand {
                 unit,
                 hex: click.tile,
@@ -93,37 +98,68 @@ fn tile_click_listener(
     }
 }
 
-fn placed_squad_unit_at(battle: &Battle, hex: Hex) -> Option<BattleUnitId> {
-    battle
-        .unit_at(hex)
-        .filter(|unit| is_squad_unit(battle, *unit))
-}
-
 fn is_squad_unit(battle: &Battle, unit: BattleUnitId) -> bool {
     battle
         .unit(unit)
         .is_some_and(|unit| unit.side == SpawnSide::Player)
 }
 
-/// Takes a clicked squad unit off the map.
-fn sprite_click_listener(
-    mut clicks: MessageReader<PointerClick>,
-    sprites: Query<&UnitSprite>,
+/// The selected unit, if it is a placed squad unit and can be taken off the map.
+fn removable_selected_unit(
+    selected: &Query<&UnitEntity, With<Selected>>,
+    battle: &Battle,
+) -> Option<BattleUnitId> {
+    selected
+        .iter()
+        .map(|unit| unit.unit)
+        .find(|unit| is_squad_unit(battle, *unit) && battle.position(*unit).is_some())
+}
+
+/// The "Remove" button below the selected unit's panel, shown while a placed squad unit is selected.
+#[derive(Component, Clone, Default)]
+struct RemoveButton;
+
+fn rebuild_remove_button(
+    mut commands: Commands,
+    actions: Single<Entity, With<SelectedUnitActions>>,
+    buttons: Query<Entity, With<RemoveButton>>,
+    selected: Query<&UnitEntity, With<Selected>>,
+    battle: Res<Battle>,
+) {
+    let wanted = removable_selected_unit(&selected, &battle).is_some();
+    if wanted == !buttons.is_empty() {
+        return;
+    }
+
+    for button in &buttons {
+        commands.entity(button).despawn();
+    }
+    if wanted {
+        commands.spawn_scene(remove_button(actions.entity()));
+    }
+}
+
+fn remove_button(parent: Entity) -> impl Scene {
+    bsn! {
+        ChildOf(parent)
+        RemoveButton
+        @FeathersButton {
+            @caption: bsn! { Text("Remove") ThemedText },
+        }
+        AccessibleLabel("Remove")
+        on(remove_selected_unit)
+    }
+}
+
+/// Takes the selected unit off the map, back into the list.
+fn remove_selected_unit(
+    _activate: On<Activate>,
+    selected: Query<&UnitEntity, With<Selected>>,
     battle: Res<Battle>,
     mut remove: MessageWriter<RemoveUnitCommand>,
 ) {
-    for click in clicks.read() {
-        // Right and middle clicks control the camera.
-        if click.button != PointerButton::Primary {
-            continue;
-        }
-        let Ok(sprite) = sprites.get(click.entity) else {
-            continue;
-        };
-
-        if is_squad_unit(&battle, sprite.unit) {
-            remove.write(RemoveUnitCommand { unit: sprite.unit });
-        }
+    if let Some(unit) = removable_selected_unit(&selected, &battle) {
+        remove.write(RemoveUnitCommand { unit });
     }
 }
 
@@ -202,7 +238,7 @@ fn rebuild_unit_list(
     commands.spawn_scene(heading(root, "Place your units"));
     commands.spawn_scene(hint(
         root,
-        "Pick a unit, then click a blue tile\nto place it. Click a placed unit\nto take it back.",
+        "Pick a unit, then click a blue tile\nto place it. Select a placed unit\nto remove it again.",
     ));
     for (id, unit) in unplaced {
         let label = format!(
@@ -298,5 +334,63 @@ fn start_battle_button(parent: Entity) -> impl Scene {
         }
         AccessibleLabel("Start battle")
         InteractionDisabled
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remove_selected_unit;
+    use crate::battle::PlaceUnitCommand;
+    use crate::battle::test_support::{battle_app, first_squad_unit};
+    use crate::battle::unit_selection::Selected;
+    use crate::battle::unit_sprites::UnitEntity;
+    use bevy::ui_widgets::Activate;
+    use simulation::{Battle, Hex};
+
+    #[test]
+    fn removing_a_selected_placed_unit_returns_it_to_the_list() {
+        let mut app = battle_app();
+        let unit = first_squad_unit(&app);
+        app.world_mut().write_message(PlaceUnitCommand {
+            unit,
+            hex: Hex::new(0, 2),
+        });
+        app.update();
+        app.world_mut().spawn((UnitEntity { unit }, Selected));
+        let button = app
+            .world_mut()
+            .spawn_empty()
+            .observe(remove_selected_unit)
+            .id();
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(None, battle.position(unit));
+        assert!(battle.unplaced_squad_units().any(|(id, _)| id == unit));
+    }
+
+    #[test]
+    fn remove_button_does_nothing_for_a_selected_enemy() {
+        let mut app = battle_app();
+        let (enemy, hex) = app
+            .world()
+            .resource::<Battle>()
+            .placed_units()
+            .next()
+            .unwrap();
+        app.world_mut()
+            .spawn((UnitEntity { unit: enemy }, Selected));
+        let button = app
+            .world_mut()
+            .spawn_empty()
+            .observe(remove_selected_unit)
+            .id();
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+
+        assert_eq!(Some(hex), app.world().resource::<Battle>().position(enemy));
     }
 }

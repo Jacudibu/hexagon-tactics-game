@@ -1,3 +1,4 @@
+use crate::sprite_material::{SpriteMaterial, SpriteMaterials};
 use bevy::asset::{AssetServer, Assets, Handle};
 use bevy::image::{Image, ImageLoaderSettings, ImageSampler};
 use bevy::pbr::StandardMaterial;
@@ -9,8 +10,8 @@ use std::path::PathBuf;
 pub struct UnitVisuals {
     /// The sprite's image, whose size decides the size of the sprite in the world.
     pub sprite: Handle<Image>,
-    /// A material showing the sprite, shared by all units with these visuals.
-    pub material: Handle<StandardMaterial>,
+    /// Materials showing the sprite with each outline, shared by all units with these visuals.
+    pub materials: SpriteMaterials,
 }
 
 impl UnitVisuals {
@@ -24,16 +25,16 @@ impl UnitVisuals {
             })
             .load(path);
 
-        let material = world
-            .resource_mut::<Assets<StandardMaterial>>()
-            .add(StandardMaterial {
-                base_color_texture: Some(sprite.clone()),
-                alpha_mode: AlphaMode::Mask(0.5),
-                perceptual_roughness: 1.0,
-                reflectance: 0.0,
-                ..Default::default()
-            });
+        let base = StandardMaterial {
+            base_color_texture: Some(sprite.clone()),
+            alpha_mode: AlphaMode::Mask(0.5),
+            perceptual_roughness: 1.0,
+            reflectance: 0.0,
+            ..Default::default()
+        };
+        let materials =
+            SpriteMaterials::new(base, &mut world.resource_mut::<Assets<SpriteMaterial>>());
 
-        Self { sprite, material }
+        Self { sprite, materials }
     }
 }

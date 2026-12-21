@@ -27,6 +27,7 @@
 - [x] A humanoid unit has exactly one weapon: its class's starting weapon, which cannot be changed for now
 - [x] A humanoid's stats are the sum of its class, race and weapon stats; its skills are its weapon's basic attack plus its class's starting skills
 - [x] A monster has no weapon; it defines its skills and base attack directly
+- [x] A unit's stat popup and panel in battle show its weapon with its base attack and its skills with AP cost and range (see combat.md)
 
 | Class | Starting weapon | Extra starting skills |
 |---|---|---|
