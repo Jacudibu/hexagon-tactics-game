@@ -10,7 +10,7 @@ use simulation::{Run, SeededRandom};
 ///
 /// 1. [StartRunCommand] starts a [Run] with a seed from the OS and opens [AppState::SquadSelection]
 /// 2. [PickUnitCommand] picks an offered unit, answered by [UnitPicked]
-/// 3. Once the squad is full, nothing more is offered
+/// 3. Once the squad is full, nothing more is offered and a [crate::battle::StartBattleCommand] can start the battle
 pub struct SquadSelectionPlugin;
 impl Plugin for SquadSelectionPlugin {
     fn build(&self, app: &mut App) {
@@ -136,6 +136,7 @@ mod tests {
                     starting_skills: Vec::new(),
                 },
             )]),
+            visuals: Default::default(),
         });
         app.insert_resource(UnitRaceManifest {
             definitions: Definitions::from_iter([(

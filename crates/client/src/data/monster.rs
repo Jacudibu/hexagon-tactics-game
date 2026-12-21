@@ -1,11 +1,15 @@
+use super::UnitVisuals;
 use bevy::prelude::{Asset, Resource, TypePath, World};
 use leafwing_manifest::manifest::{Manifest, ManifestFormat};
 use serde::{Deserialize, Serialize};
 use simulation::{BaseStats, Definitions, Id, Monster};
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 #[derive(Debug, Resource)]
 pub struct MonsterManifest {
     pub definitions: Definitions<Monster>,
+    pub visuals: HashMap<Id<Monster>, UnitVisuals>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -16,6 +20,8 @@ pub struct RawMonster {
     base_attack: u32,
     /// Names of skills in `skills.ron`.
     skills: Vec<String>,
+    /// Path of the sprite this monster is shown with, relative to the assets folder.
+    sprite: PathBuf,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -33,25 +39,30 @@ impl Manifest for MonsterManifest {
 
     fn from_raw_manifest(
         raw_manifest: Self::RawManifest,
-        _world: &mut World,
+        world: &mut World,
     ) -> Result<Self, Self::ConversionError> {
-        let definitions = raw_manifest
-            .items
-            .into_iter()
-            .map(|raw| {
-                let id = Id::from_name(&raw.name);
-                let definition = Monster {
+        let mut definitions = Definitions::default();
+        let mut visuals = HashMap::new();
+
+        for raw in raw_manifest.items {
+            let id = Id::from_name(&raw.name);
+            visuals.insert(id, UnitVisuals::load(raw.sprite, world));
+            definitions.insert(
+                id,
+                Monster {
                     name: raw.name,
                     description: raw.description,
                     base_stats: raw.base_stats,
                     base_attack: raw.base_attack,
                     skills: raw.skills.iter().map(|name| Id::from_name(name)).collect(),
-                };
-                (id, definition)
-            })
-            .collect();
+                },
+            );
+        }
 
-        Ok(Self { definitions })
+        Ok(Self {
+            definitions,
+            visuals,
+        })
     }
 
     fn get(&self, id: leafwing_manifest::identifier::Id<Self::Item>) -> Option<&Self::Item> {

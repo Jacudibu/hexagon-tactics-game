@@ -4,6 +4,7 @@
 //! so types can be used as resources or components without wrappers.
 
 mod base_stats;
+mod battle;
 mod definitions;
 mod game_map;
 mod id;
@@ -16,6 +17,10 @@ mod unit_generation;
 mod unit_stats;
 
 pub use base_stats::BaseStats;
+pub use battle::{
+    Battle, BattleStartError, BattleUnit, BattleUnitId, ENEMY_MONSTER, MAX_ENEMIES, MIN_ENEMIES,
+    PlacementError,
+};
 pub use definitions::{
     Definitions, FluidData, Monster, Skill, TileSurfaceData, UnitClass, UnitRace, Weapon,
 };

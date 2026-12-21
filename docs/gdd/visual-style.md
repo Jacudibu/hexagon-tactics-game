@@ -6,7 +6,7 @@ Status: draft.
 - 2.5D: characters are 2D sprites in a 3D world, the map is 3D
 - [x] The map consists solely of hexagon meshes: one flat hex column per tile
 - [x] All columns share a common base level, so higher tiles are taller columns
-- [ ] Sprites are billboards
+- [x] Sprites are billboards; they turn around the vertical axis only, so they stay upright on their tiles
 - [ ] Facing is not a priority, but should be in the final prototype: six directions matching the hex edges, shown by an arrow indicator on the tile while the sprites stay billboards
 - [ ] Sprite sizes for now: 16x32 for characters, 16x16 for items
 - [ ] Equipped item sprites are layered on top of the character sprite, e.g. an archer holds its bow sprite

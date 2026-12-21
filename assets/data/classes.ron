@@ -7,6 +7,7 @@
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
             starting_weapon: "Bow",
             starting_skills: [],
+            sprite: "sprites/test_character.png",
         ),
         (
             name: "Mage",
@@ -14,6 +15,7 @@
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
             starting_weapon: "Staff",
             starting_skills: ["Fireball"],
+            sprite: "sprites/test_character.png",
         ),
         (
             name: "Knight",
@@ -21,6 +23,7 @@
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
             starting_weapon: "Sword",
             starting_skills: [],
+            sprite: "sprites/test_character.png",
         ),
         (
             name: "Rogue",
@@ -28,6 +31,7 @@
             base_stats: (health: 0, mana: 0, movement: 0, jump: 0, strength: 0, speed: 0),
             starting_weapon: "Sword",
             starting_skills: [],
+            sprite: "sprites/test_character.png",
         ),
     ]
 )

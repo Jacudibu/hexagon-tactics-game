@@ -13,8 +13,13 @@ Everything here is an idea unless listed under Decided.
 - [ ] Every unit in the squad takes part in battle, so squad size is capped (limit TBD)
 - [ ] Enemies are chosen by the expedition map node, separately from the battle map
 - [x] Battle maps are handmade, with predetermined spawn positions for the player and for enemies, in one or more sets per map
-- [ ] The player places their units on their spawn positions before the battle
-- [ ] The player can usually see the whole map, and the enemies and where they stand
+- [x] The player places their units on their spawn positions before the battle
+  - A battle uses one random set of the map's spawn positions; enemy spawn positions are not shown
+  - The player picks a unit from the list of unplaced units, then clicks a free player spawn position to place it; clicking a placed unit takes it back into the list
+  - The order units were placed in is kept: enemies count as placed before the player's units, and a unit taken back and placed again goes to the back
+- [x] The player can usually see the whole map, and the enemies and where they stand
+- [x] For now, every battle is fought on the test map against 1 to 3 slimes (random), placed on random enemy spawn positions
+- [x] A battle cannot start if the map has no set of spawn positions, or if the picked set has fewer player spawn positions than the squad has units or fewer enemy spawn positions than there are enemies; the error is logged and the game returns to the main menu
 - [ ] Enemies are a mix of units built like the player's and their own kinds
 - [ ] For the prototype: full heal between battles
 - [x] A run starts by picking the squad from a random pool of units, one pick at a time

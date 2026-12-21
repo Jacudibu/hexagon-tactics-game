@@ -1,3 +1,4 @@
+mod battle;
 mod camera;
 mod data;
 mod load;
@@ -7,7 +8,9 @@ mod map_editor;
 mod squad_selection;
 mod tile_material;
 mod ui;
+mod unit_description;
 
+use crate::battle::BattlePlugin;
 use crate::camera::CameraPlugin;
 use crate::data::DataPlugin;
 use crate::load::LoadPlugin;
@@ -31,6 +34,7 @@ pub fn create_client_app() -> App {
         .add_plugins(MapPlugin)
         .add_plugins(MapEditorPlugin)
         .add_plugins(SquadSelectionPlugin)
+        .add_plugins(BattlePlugin)
         .insert_state(AppState::MainMenu);
 
     app
@@ -43,4 +47,6 @@ pub enum AppState {
     MapEditor,
     /// Picking the squad at the start of a run.
     SquadSelection,
+    /// A battle, starting with placing the squad.
+    Battle,
 }
