@@ -16,6 +16,8 @@ bevy_rts_camera = "0.15.0"
 hexx = { version = "0.26.0", default-features = false, features = ["serde"] }
 log = "0.4.35"
 pretty_assertions = "1.4.1"
+rand = "0.10.5"
+rand_chacha = "0.10.1"
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 leafwing_manifest = { version = "0.8.0", features = ["ron"] }

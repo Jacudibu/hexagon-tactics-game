@@ -17,6 +17,12 @@ Everything here is an idea unless listed under Decided.
 - [ ] The player can usually see the whole map, and the enemies and where they stand
 - [ ] Enemies are a mix of units built like the player's and their own kinds
 - [ ] For the prototype: full heal between battles
+- [x] A run starts by picking the squad from a random pool of units, one pick at a time
+- [x] Pool option A: each offer holds 3 units, and the offer is replaced by 3 new units after each pick
+- [x] An offered unit has a random class, a random race and a random name from its race's list; every class and race is equally likely
+- [x] Offers may repeat a class and race combination, and squad units may share names
+- [x] The starting squad holds 3 units; once it is full, nothing more is offered
+- [x] Each run has a seed, so the same seed produces the same offers
 
 ## The loop
 1. Assemble a squad
@@ -26,9 +32,6 @@ Everything here is an idea unless listed under Decided.
 5. Lose: return to the meta hub, where new things may be unlocked
 
 ## Squad
-- Starting size: 3 seems good
-- Picked from a random pool of units
-- Pool, option A: the pool resets after each pick
 - Pool, option B: all picks from one pool, with unlockable rerolls and bigger pools
 - Offered units could differ in starting equipment, skills, race and traits, randomized to a certain degree
 - New units might appear less often the more you have

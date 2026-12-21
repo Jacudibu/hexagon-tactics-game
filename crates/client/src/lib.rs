@@ -4,6 +4,7 @@ mod load;
 mod main_menu;
 mod map;
 mod map_editor;
+mod squad_selection;
 mod tile_material;
 mod ui;
 
@@ -13,6 +14,7 @@ use crate::load::LoadPlugin;
 use crate::main_menu::MainMenuPlugin;
 use crate::map::MapPlugin;
 use crate::map_editor::MapEditorPlugin;
+use crate::squad_selection::SquadSelectionPlugin;
 use crate::tile_material::TileMaterialPlugin;
 use crate::ui::GuiSettingsPlugin;
 use bevy::prelude::*;
@@ -28,6 +30,7 @@ pub fn create_client_app() -> App {
         .add_plugins(MainMenuPlugin)
         .add_plugins(MapPlugin)
         .add_plugins(MapEditorPlugin)
+        .add_plugins(SquadSelectionPlugin)
         .insert_state(AppState::MainMenu);
 
     app
@@ -38,4 +41,6 @@ pub enum AppState {
     #[default]
     MainMenu,
     MapEditor,
+    /// Picking the squad at the start of a run.
+    SquadSelection,
 }

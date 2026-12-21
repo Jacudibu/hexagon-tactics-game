@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::squad_selection::StartRunCommand;
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
 use bevy::feathers::theme::ThemedText;
 use bevy::input_focus::{AutoFocus, InputFocus};
@@ -35,8 +36,8 @@ fn menu() -> impl SceneList {
                 @variant: ButtonVariant::Primary,
             }
             AccessibleLabel("Play")
-            on (|_activate: On<Activate>| {
-                info!("Play was clicked! Cool!")
+            on (|_activate: On<Activate>, mut writer: MessageWriter<StartRunCommand>| {
+                writer.write(StartRunCommand);
             })
             AutoFocus
             --
