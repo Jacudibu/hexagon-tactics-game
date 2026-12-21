@@ -9,14 +9,16 @@ use crate::load::{ENEMY_SPAWN_COLOR, PLAYER_SPAWN_COLOR};
 use crate::map::{HEX_LAYOUT, TilePickingProxy, calculate_tile_height};
 use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
 use bevy::asset::AssetId;
+use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::{ScheduleSystem, SystemParam};
+use bevy::ecs::world::DeferredWorld;
 use bevy::image::TextureAccessError;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension};
 use simulation::{Battle, BattleUnitId, GameMap, Hex, TeamId, Unit, UnitKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Shows every placed unit of the [Battle] as a billboard sprite standing on its tile, above a ring in
 /// the color of its team. Dead units switch to their dead sprite.
@@ -29,6 +31,7 @@ impl Plugin for UnitSpritesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (create_sprite_mesh, create_team_rings));
         app.init_resource::<PaddedSpriteImages>();
+        app.init_resource::<UnitEntities>();
         app.add_systems(
             Update,
             (
@@ -62,9 +65,62 @@ const TEAM_RING_OUTER_RADIUS: f32 = 0.55;
 const TEAM_RING_HEIGHT: f32 = 0.015;
 
 /// A placed unit of the [Battle], standing on its tile. Its [TeamId] is a component next to it.
+///
+/// Immutable, so that [UnitEntities] stays in step with it: the component's hooks keep the index up to date.
 #[derive(Component, Debug)]
+#[component(immutable, on_insert = index_unit_entity, on_discard = unindex_unit_entity)]
 pub struct UnitEntity {
     pub unit: BattleUnitId,
+}
+
+/// The [UnitEntity] of every unit that has one, by its unit.
+#[derive(Resource, Default, Debug)]
+pub struct UnitEntities(HashMap<BattleUnitId, Entity>);
+
+impl UnitEntities {
+    /// The entity showing `unit`, if it has one.
+    #[must_use]
+    pub fn get(&self, unit: BattleUnitId) -> Option<Entity> {
+        self.0.get(&unit).copied()
+    }
+}
+
+/// Adds a [UnitEntity] to the [UnitEntities].
+fn index_unit_entity(mut world: DeferredWorld, context: HookContext) {
+    let Some(unit) = world
+        .entity(context.entity)
+        .get::<UnitEntity>()
+        .map(|unit_entity| unit_entity.unit)
+    else {
+        return;
+    };
+    let previous = world
+        .resource_mut::<UnitEntities>()
+        .0
+        .insert(unit, context.entity);
+    if let Some(previous) = previous
+        && previous != context.entity
+    {
+        error!(
+            "Unit {unit:?} is shown by both {previous:?} and {:?}",
+            context.entity
+        );
+    }
+}
+
+/// Takes a [UnitEntity] that is removed, replaced or despawned out of the [UnitEntities].
+fn unindex_unit_entity(mut world: DeferredWorld, context: HookContext) {
+    let Some(unit) = world
+        .entity(context.entity)
+        .get::<UnitEntity>()
+        .map(|unit_entity| unit_entity.unit)
+    else {
+        return;
+    };
+    let mut index = world.resource_mut::<UnitEntities>();
+    if index.get(unit) == Some(context.entity) {
+        index.0.remove(&unit);
+    }
 }
 
 /// A [UnitEntity] whose unit is dead, shown with its dead sprite.
@@ -268,16 +324,11 @@ fn spawn_placed_units(
     mut commands: Commands,
     battle: Res<Battle>,
     map: Res<GameMap>,
-    unit_entities: Query<&UnitEntity>,
+    unit_entities: Res<UnitEntities>,
     assets: SpriteAssets,
 ) {
-    let shown: HashSet<BattleUnitId> = unit_entities
-        .iter()
-        .map(|unit_entity| unit_entity.unit)
-        .collect();
-
     for (id, hex) in battle.placed_units() {
-        if shown.contains(&id) {
+        if unit_entities.get(id).is_some() {
             continue;
         }
         let Some(unit) = battle.unit(id) else {
@@ -530,19 +581,21 @@ fn update_outlines(
 #[cfg(test)]
 mod tests {
     use super::{
-        Corpse, SpriteMesh, SpriteOf, TeamRing, TeamRingAssets, UnitEntity, UnitSprite,
-        UnitSpriteRef, sync_unit_entities, with_transparent_margin,
+        Corpse, SpriteMesh, SpriteOf, TeamRing, TeamRingAssets, UnitEntities, UnitEntity,
+        UnitSprite, UnitSpriteRef, sync_unit_entities, with_transparent_margin,
     };
     use crate::battle::test_support::{
         MELEE_ATTACK, SLIME, battle_app, enemy_positions, first_squad_unit, place_squad,
     };
-    use crate::battle::{BattleSystems, PlaceUnitCommand, StartTurnsCommand, UseSkillCommand};
+    use crate::battle::{
+        BattleSystems, PlaceUnitCommand, RemoveUnitCommand, StartTurnsCommand, UseSkillCommand,
+    };
     use crate::data::{MonsterManifest, SpriteVisuals, UnitClassManifest, UnitVisuals};
     use crate::sprite_material::{Outline, SpriteMaterial, SpriteMaterials};
     use bevy::asset::RenderAssetUsages;
     use bevy::prelude::*;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    use simulation::{Battle, Hex, Id, TeamId};
+    use simulation::{Battle, BattleUnitId, Hex, Id, TeamId};
     use std::collections::HashMap;
 
     fn sprite(materials: &mut Assets<SpriteMaterial>) -> SpriteVisuals {
@@ -712,6 +765,28 @@ mod tests {
             .get::<MeshMaterial3d<SpriteMaterial>>(corpses[0].1)
             .unwrap();
         assert_eq!(dead_material, material.0);
+    }
+
+    #[test]
+    fn unit_entities_index_every_unit_entity_by_its_unit_until_it_is_despawned() {
+        let mut app = app();
+        let unit = first_squad_unit(&app);
+
+        let mut query = app.world_mut().query::<(Entity, &UnitEntity)>();
+        let shown: Vec<(Entity, BattleUnitId)> = query
+            .iter(app.world())
+            .map(|(entity, unit_entity)| (entity, unit_entity.unit))
+            .collect();
+        let index = app.world().resource::<UnitEntities>();
+        assert_eq!(shown.len(), index.0.len());
+        for (entity, unit) in shown {
+            assert_eq!(Some(entity), index.get(unit));
+        }
+
+        app.world_mut().write_message(RemoveUnitCommand { unit });
+        app.update();
+
+        assert_eq!(None, app.world().resource::<UnitEntities>().get(unit));
     }
 
     #[test]

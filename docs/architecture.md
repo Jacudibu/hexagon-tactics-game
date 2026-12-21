@@ -56,6 +56,7 @@ Battle systems run in `BattleSystems`, in this order:
 Tile picking (`TilePickingSystems`) runs before all of them. `in_battle_phase(...)` and `no_unit_is_moving` are the usual run conditions.
 
 ### Selection and actions
+- `UnitEntity` marks the entity showing a unit. It is immutable, and its hooks keep the `UnitEntities` index up to date, which finds a unit's entity by its `BattleUnitId`.
 - `Hovered`, `Selected` and `Targeted` mark unit entities, and decide the sprite outline.
 - `SelectedUnitAction` (`battle/unit_actions.rs`) is the state of the active unit: none, move, or attacking with a skill.
 - `TilePickingProxy` lets any entity count as a tile for picking. `UnitProxy` does the same for UI that stands for a unit, such as the turn order bar.

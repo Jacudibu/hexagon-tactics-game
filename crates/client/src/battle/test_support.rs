@@ -3,6 +3,7 @@
 use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
 use crate::battle::unit_actions::{AttackMode, SelectedUnitAction};
+use crate::battle::unit_sprites::UnitEntities;
 use crate::battle::{
     ContinueRunCommand, EndTurnCommand, PlaceUnitCommand, StartBattleCommand, StartTurnsCommand,
     UseSkillCommand,
@@ -272,6 +273,7 @@ pub(crate) fn app(squad_size: usize) -> App {
     app.insert_resource(StatusEffectManifest {
         definitions: status_effects(),
     });
+    app.init_resource::<UnitEntities>();
     app.add_plugins(BattleCommandsPlugin);
     app
 }

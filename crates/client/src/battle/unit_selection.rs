@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::battle::unit_actions::{SelectedUnitAction, UnitSelectability, can_select_units};
-use crate::battle::unit_sprites::UnitEntity;
+use crate::battle::unit_sprites::UnitEntities;
 use crate::battle::{BattleSystems, TurnEnded, TurnsStarted};
 use crate::map::{CursorOnTile, OnTileClicked};
 use bevy::ecs::schedule::SystemCondition;
@@ -77,14 +77,6 @@ pub struct Hovered;
 #[derive(Component, Debug)]
 pub struct Selected;
 
-/// The entity showing `unit`, if it is placed.
-fn unit_entity(units: &Query<(Entity, &UnitEntity)>, unit: BattleUnitId) -> Option<Entity> {
-    units
-        .iter()
-        .find(|(_, unit_entity)| unit_entity.unit == unit)
-        .map(|(entity, _)| entity)
-}
-
 /// Puts the marker `T` on `target` only, taking it off every other entity.
 fn mark_only<T: Component>(
     commands: &mut Commands,
@@ -109,7 +101,7 @@ fn tile_click_listener(
     mut commands: Commands,
     mut clicks: MessageReader<OnTileClicked>,
     battle: Res<Battle>,
-    units: Query<(Entity, &UnitEntity)>,
+    units: Res<UnitEntities>,
     selected: Query<Entity, With<Selected>>,
 ) {
     // Only the last click of a frame counts.
@@ -117,9 +109,7 @@ fn tile_click_listener(
         return;
     };
 
-    let target = battle
-        .unit_at(click.tile)
-        .and_then(|unit| unit_entity(&units, unit));
+    let target = battle.unit_at(click.tile).and_then(|unit| units.get(unit));
     mark_only(&mut commands, &selected, target, || Selected);
 }
 
@@ -143,7 +133,7 @@ fn select_active_unit(
     mut commands: Commands,
     mut started: MessageReader<TurnsStarted>,
     mut ended: MessageReader<TurnEnded>,
-    units: Query<(Entity, &UnitEntity)>,
+    units: Res<UnitEntities>,
     selected: Query<Entity, With<Selected>>,
 ) {
     // Turns end one after another, so the last message tells whose turn it is now.
@@ -153,7 +143,7 @@ fn select_active_unit(
         .chain(ended.read().map(|ended| ended.next))
         .last()
         .flatten();
-    let target = active.and_then(|unit| unit_entity(&units, unit));
+    let target = active.and_then(|unit| units.get(unit));
     mark_only(&mut commands, &selected, target, || Selected);
 }
 
@@ -166,12 +156,10 @@ fn an_action_is_chosen(action: Option<Res<State<SelectedUnitAction>>>) -> bool {
 fn reselect_active_unit(
     mut commands: Commands,
     battle: Res<Battle>,
-    units: Query<(Entity, &UnitEntity)>,
+    units: Res<UnitEntities>,
     selected: Query<Entity, With<Selected>>,
 ) {
-    let target = battle
-        .active_turn()
-        .and_then(|turn| unit_entity(&units, turn.unit));
+    let target = battle.active_turn().and_then(|turn| units.get(turn.unit));
     mark_only(&mut commands, &selected, target, || Selected);
 }
 
@@ -180,7 +168,7 @@ fn select_proxied_unit(
     activate: On<Activate>,
     mut commands: Commands,
     proxies: Query<&UnitProxy>,
-    units: Query<(Entity, &UnitEntity)>,
+    units: Res<UnitEntities>,
     selected: Query<Entity, With<Selected>>,
     selectability: UnitSelectability,
 ) {
@@ -190,7 +178,7 @@ fn select_proxied_unit(
     if !selectability.allowed() {
         return;
     }
-    let target = unit_entity(&units, proxy.unit);
+    let target = units.get(proxy.unit);
     mark_only(&mut commands, &selected, target, || Selected);
 }
 
@@ -200,7 +188,7 @@ fn update_hovered(
     cursor: Option<Res<CursorOnTile>>,
     battle: Res<Battle>,
     proxies: Query<(&UnitProxy, &PointerHovered)>,
-    units: Query<(Entity, &UnitEntity)>,
+    units: Res<UnitEntities>,
     hovered: Query<Entity, With<Hovered>>,
 ) {
     let proxied = proxies
@@ -209,7 +197,7 @@ fn update_hovered(
         .map(|(proxy, _)| proxy.unit);
     let target = proxied
         .or_else(|| cursor.and_then(|cursor| battle.unit_at(cursor.hex)))
-        .and_then(|unit| unit_entity(&units, unit));
+        .and_then(|unit| units.get(unit));
     mark_only(&mut commands, &hovered, target, || Hovered);
 }
 
