@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::battle::BattleSystems;
-use crate::battle::unit_sprites::{UnitEntity, UnitSprite};
+use crate::battle::unit_sprites::{UnitEntity, UnitSprite, UnitSpriteRef};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use simulation::Battle;
@@ -32,8 +32,28 @@ const MARKER_RADIUS: f32 = 0.09;
 const MARKER_GAP: f32 = 0.12;
 
 /// The gem above a unit with active status effects, a child of its [UnitEntity].
+/// [StatusEffectMarkerOf] links it to its unit.
 #[derive(Component, Debug)]
 pub(super) struct StatusEffectMarker;
+
+/// Links a [StatusEffectMarker] to the [UnitEntity] it floats above. The unit finds its marker through
+/// [StatusEffectMarkerRef].
+#[derive(Component, Debug)]
+#[relationship(relationship_target = StatusEffectMarkerRef)]
+pub(super) struct StatusEffectMarkerOf(pub Entity);
+
+/// The [StatusEffectMarker] of a [UnitEntity], kept up to date by [StatusEffectMarkerOf]. Only units
+/// with a marker have it.
+#[derive(Component, Debug)]
+#[relationship_target(relationship = StatusEffectMarkerOf)]
+pub(super) struct StatusEffectMarkerRef(Entity);
+
+impl StatusEffectMarkerRef {
+    #[must_use]
+    pub(super) fn marker(&self) -> Entity {
+        self.0
+    }
+}
 
 /// The mesh and the material of every [StatusEffectMarker].
 #[derive(Resource)]
@@ -66,23 +86,18 @@ fn update_status_effect_markers(
     mut commands: Commands,
     battle: Res<Battle>,
     assets: Res<StatusEffectMarkerAssets>,
-    units: Query<(Entity, &UnitEntity, Option<&Children>)>,
-    markers: Query<(), With<StatusEffectMarker>>,
+    units: Query<(Entity, &UnitEntity, Option<&StatusEffectMarkerRef>)>,
 ) {
-    for (entity, unit_entity, children) in &units {
+    for (entity, unit_entity, marker) in &units {
         let wanted = battle
             .unit(unit_entity.unit)
             .is_some_and(|unit| unit.is_alive() && !unit.status_effects().is_empty());
-        let marker = children
-            .into_iter()
-            .flatten()
-            .find(|child| markers.contains(**child));
-
         match (wanted, marker) {
             (true, None) => {
                 commands.entity(entity).with_child((
                     Name::new("Status Effect Marker"),
                     StatusEffectMarker,
+                    StatusEffectMarkerOf(entity),
                     Mesh3d(assets.mesh.clone()),
                     MeshMaterial3d(assets.material.clone()),
                     Transform::default(),
@@ -91,7 +106,7 @@ fn update_status_effect_markers(
                 ));
             }
             (false, Some(marker)) => {
-                commands.entity(*marker).despawn();
+                commands.entity(marker.marker()).despawn();
             }
             _ => {}
         }
@@ -101,28 +116,29 @@ fn update_status_effect_markers(
 /// Keeps every marker just above the top of its unit's sprite, which is only known once the sprite's
 /// image is loaded.
 fn float_above_sprites(
-    units: Query<&Children, With<UnitEntity>>,
+    units: Query<(&UnitSpriteRef, &StatusEffectMarkerRef)>,
     sprites: Query<&Transform, (With<UnitSprite>, Without<StatusEffectMarker>)>,
     mut markers: Query<&mut Transform, With<StatusEffectMarker>>,
 ) {
-    for children in &units {
-        let Some(sprite) = children.iter().find_map(|child| sprites.get(child).ok()) else {
+    for (sprite, marker) in &units {
+        let Ok(sprite) = sprites.get(sprite.sprite()) else {
             continue;
         };
         let height = sprite.translation.y + sprite.scale.y + MARKER_GAP;
-        for child in children {
-            if let Ok(mut marker) = markers.get_mut(*child)
-                && marker.translation.y != height
-            {
-                marker.translation.y = height;
-            }
+        if let Ok(mut marker) = markers.get_mut(marker.marker())
+            && marker.translation.y != height
+        {
+            marker.translation.y = height;
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{StatusEffectMarker, StatusEffectMarkerAssets, update_status_effect_markers};
+    use super::{
+        StatusEffectMarkerAssets, StatusEffectMarkerOf, StatusEffectMarkerRef,
+        update_status_effect_markers,
+    };
     use crate::battle::test_support::{AIM, MELEE_ATTACK, enemy_positions, turns_app};
     use crate::battle::unit_sprites::UnitEntity;
     use crate::battle::{BattleSystems, UseSkillCommand};
@@ -158,13 +174,11 @@ mod tests {
 
     /// The units with a marker.
     fn marked(app: &mut App) -> Vec<BattleUnitId> {
-        let mut query = app
-            .world_mut()
-            .query_filtered::<&ChildOf, With<StatusEffectMarker>>();
-        let parents: Vec<Entity> = query.iter(app.world()).map(ChildOf::parent).collect();
-        parents
+        let mut query = app.world_mut().query::<&StatusEffectMarkerOf>();
+        let units: Vec<Entity> = query.iter(app.world()).map(|marker| marker.0).collect();
+        units
             .into_iter()
-            .map(|parent| app.world().get::<UnitEntity>(parent).unwrap().unit)
+            .map(|unit| app.world().get::<UnitEntity>(unit).unwrap().unit)
             .collect()
     }
 
@@ -202,5 +216,9 @@ mod tests {
         });
         app.update();
         assert!(marked(&mut app).is_empty());
+        let mut linked = app
+            .world_mut()
+            .query_filtered::<(), With<StatusEffectMarkerRef>>();
+        assert_eq!(0, linked.iter(app.world()).count());
     }
 }
