@@ -22,7 +22,7 @@
 
 ## Skills and weapons as data (decided)
 - [x] Skills and weapons are defined in data files (`assets/data/skills.ron` and `weapons.ron`)
-- [x] Each skill has a name, a description, an AP cost, a minimum and maximum range and targeting flags (see combat.md)
+- [x] Each skill has a name, a description, an AP cost, a minimum and maximum range, targeting flags, a target shape and a damage percent (see combat.md)
 - [x] Each weapon has a name, a description, base stats, a base attack and the basic attack skill it grants
 - [x] A humanoid unit has exactly one weapon: its class's starting weapon, which cannot be changed for now
 - [x] A humanoid's stats are the sum of its class, race and weapon stats; its skills are its weapon's basic attack plus its class's starting skills
@@ -43,7 +43,7 @@
 | Bow | Ranged Attack |
 
 Placeholder values:
-- Skills: Melee Attack costs 2 AP with range 1 to 1, Ranged Attack 2 AP with range 2 to 4, Fireball 2 AP with range 1 to 3 (single target)
+- Skills: Melee Attack costs 2 AP with range 1 to 1, Ranged Attack 2 AP with range 2 to 4 (both single target, enemies only), Fireball 2 AP with range 2 to 6 (a circle of radius 1 with a falloff of 33, hitting enemies, allies and the caster). Every skill deals 100 % damage
 - Weapons: every weapon has a base attack of 5 and every stat at 0
 - The slime has Melee Attack and a base attack of 1
 
