@@ -6,6 +6,7 @@
 mod base_stats;
 mod battle;
 mod definitions;
+mod encounter;
 mod game_map;
 mod id;
 mod level;
@@ -22,21 +23,23 @@ pub use base_stats::BaseStats;
 pub use battle::{
     ACTION_POINTS_PER_TURN, ActiveStatusEffect, AiCommand, AppliedStatusEffect, Battle,
     BattleOutcome, BattlePhase, BattleStartError, BattleUnit, BattleUnitId,
-    CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, ENEMY_MONSTER, MAX_ENEMIES, MAX_FLUID_DEPTH,
-    MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError, ReachableTile, SkillDefinitions,
-    SkillError, SkillHit, SkillUse, StartTurnsError, TURN_THRESHOLD, Turn, TurnError, UnitMove,
+    CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, MAX_FLUID_DEPTH, MOVEMENT_COST, MoveError,
+    PlacementError, ReachableTile, SkillDefinitions, SkillError, SkillHit, SkillUse,
+    StartTurnsError, TURN_THRESHOLD, Turn, TurnError, UnitMove,
 };
 pub use definitions::{
     Condition, Definitions, FluidData, Modifiers, Monster, Skill, SkillEffect, StatusEffect,
     TargetShape, TileSurfaceData, UnitClass, UnitRace, Weapon,
 };
+pub use encounter::{
+    Encounter, EncounterEnemy, EncounterError, EnemyDefinitions, FIRST_BATTLE_THREAT_BUDGET,
+    GeneratedEnemy, THREAT_BUDGET_PER_BATTLE, Threat, generate_enemies, threat_budget,
+};
 pub use game_map::{Fluid, GameMap, TileData};
 pub use hexx::Hex;
 pub use hexx::storage::HexagonalMap;
 pub use id::Id;
-pub use level::{
-    EXPERIENCE_PER_LEVEL, EXPERIENCE_PER_VICTORY, ExperienceGain, LevelUp, StatGrowth,
-};
+pub use level::{EXPERIENCE_PER_LEVEL, EXPERIENCE_PER_THREAT, ExperienceGain, LevelUp, StatGrowth};
 pub use random::{Random, SeededRandom};
 pub use run::{
     OFFER_SIZE, PickError, RewardError, Run, RunStage, STARTING_SQUAD_SIZE, SkipRewardError,

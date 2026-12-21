@@ -21,15 +21,15 @@
 - Stat values are placeholders: every race stat is 5, every class stat is 0, and the slime has every stat at 1
 
 ## Levels (decided)
-- [x] After a won battle, every squad unit gains 120 experience, units that died included (every squad unit takes part in every battle)
+- [x] After a won battle, every squad unit gains experience equal to the sum of the defeated enemies' threat costs × 5, units that died included (every squad unit takes part in every battle; see core-loop.md for threat)
 - [x] Every 100 experience give a level-up; leftover experience carries over to the next level, and several level-ups at once are possible. There is no maximum level and no experience curve for now
 - [x] Classes, races and monsters have growth ranges: a minimum and a maximum for every stat
 - [x] On each level-up, each stat increases by a random value between the summed minimum and maximum growth of the unit's class and race, rolled with the run's seeded RNG, outside of battles (see combat.md: no RNG in battles). A higher maximum health raises the current health by as much
-- [x] Monsters start at level 1. Their growth ranges are not used until enemy scaling
+- [x] Monsters start at level 1. Enemy scaling gives them levels (see core-loop.md); a monster above level 1 gets its growth rolled once per level above 1, with the run's seeded RNG before the battle
 - [x] Experience and levels stay with the squad between battles, unlike health and status effects (see core-loop.md)
 - [x] The victory screen shows every squad unit with an experience bar that fills up, once per level for several level-ups. On each level-up, a short popup next to the unit shows the stat increases; "Continue" becomes clickable once every bar and popup is done (see combat.md)
 - [x] A unit's stat popup and panel in battle and its card in the squad selection show its level and its experience towards the next level
-- Skills on level-up, leveled monsters, enemy scaling and unlockables come later
+- Skills on level-up and unlockables come later
 
 Placeholder growth ranges:
 - Races: 0 to 2 for every stat

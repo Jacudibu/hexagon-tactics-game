@@ -28,13 +28,15 @@ use crate::battle::unit_actions::{AttackMode, SelectedUnitAction, UnitActionsPlu
 use crate::battle::unit_selection::UnitSelectionPlugin;
 use crate::battle::unit_sprites::UnitSpritesPlugin;
 use crate::battle::unit_stat_popups::UnitStatPopupsPlugin;
-use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest, UnitDataManifests};
+use crate::data::{
+    EncounterManifest, MonsterManifest, SkillManifest, StatusEffectManifest, UnitDataManifests,
+};
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{
     AiCommand, AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId,
-    ExperienceGain, GameMap, Hex, Id, Run, RunStage, Skill, SkillDefinitions, SkillHit, TeamOwner,
-    Turn,
+    EnemyDefinitions, ExperienceGain, GameMap, Hex, Id, Run, RunStage, Skill, SkillDefinitions,
+    SkillHit, TeamId, TeamOwner, Turn,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -391,10 +393,25 @@ fn start_battle(
     map: Res<GameMap>,
     mut run: ResMut<Run>,
     monsters: Res<MonsterManifest>,
+    encounters: Res<EncounterManifest>,
     mut unload_map: MessageWriter<UnloadMapCommand>,
 ) {
-    match run.start_battle(&map, &monsters.definitions) {
+    let enemies = EnemyDefinitions {
+        encounters: &encounters.definitions,
+        monsters: &monsters.definitions,
+    };
+    let threat_budget = run.threat_budget();
+    match run.start_battle(&map, enemies) {
         Ok(battle) => {
+            let levels: Vec<String> = battle
+                .units()
+                .filter(|(_, unit)| unit.team == TeamId::Enemy)
+                .map(|(_, unit)| format!("{} (level {})", unit.unit.name, unit.unit.level))
+                .collect();
+            info!(
+                "Battle started with a threat budget of {threat_budget} against {}",
+                levels.join(", ")
+            );
             commands.insert_resource(battle);
         }
         Err(error) => {
@@ -714,8 +731,9 @@ mod tests {
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use simulation::{
-        Battle, BattleOutcome, BattlePhase, BattleUnitId, EXPERIENCE_PER_VICTORY, GameMap, Hex,
-        MOVEMENT_COST, Run, RunStage, STARTING_SQUAD_SIZE, TeamId, TeamOwner, UnitDefinitions,
+        Battle, BattleOutcome, BattlePhase, BattleUnitId, EXPERIENCE_PER_LEVEL,
+        EXPERIENCE_PER_THREAT, GameMap, Hex, MOVEMENT_COST, Run, RunStage, STARTING_SQUAD_SIZE,
+        TeamId, TeamOwner, UnitDefinitions,
     };
     use std::path::PathBuf;
 
@@ -842,7 +860,7 @@ mod tests {
     }
 
     #[test]
-    fn test_map_can_hold_a_full_squad_and_the_most_enemies() {
+    fn test_map_can_hold_a_full_squad_and_some_enemies() {
         let path = TEST_MAP.iter().fold(
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
             |path, part| path.join(part),
@@ -852,7 +870,8 @@ mod tests {
         assert!(!map.spawn_positions.is_empty());
         for tiles in &map.spawn_positions {
             assert!(tiles.player().len() >= STARTING_SQUAD_SIZE);
-            assert!(tiles.enemy().len() >= simulation::MAX_ENEMIES as usize);
+            // Encounters that need more enemy spawn positions than a set has are not used with it.
+            assert!(!tiles.enemy().is_empty());
         }
     }
 
@@ -1275,9 +1294,11 @@ mod tests {
         let run = app.world().resource::<Run>();
         assert_eq!(RunStage::Reward, run.stage());
         assert_eq!(STARTING_SQUAD_SIZE, rewarded[0].experience.len());
+        let experience = app.world().resource::<Battle>().defeated_threat() * EXPERIENCE_PER_THREAT;
+        assert!(experience > 0);
         for (gain, unit) in rewarded[0].experience.iter().zip(run.squad()) {
-            assert_eq!(EXPERIENCE_PER_VICTORY, gain.experience_gained);
-            assert_eq!(2, unit.level);
+            assert_eq!(experience, gain.experience_gained);
+            assert_eq!(1 + experience / EXPERIENCE_PER_LEVEL, unit.level);
         }
         // The squad selection opens only once the player continues.
         assert!(app.world().resource::<Messages<RewardOffered>>().is_empty());

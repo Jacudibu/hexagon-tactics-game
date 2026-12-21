@@ -1,7 +1,7 @@
 use crate::{
-    Battle, BattleOutcome, BattleStartError, Definitions, EXPERIENCE_PER_VICTORY, ExperienceGain,
-    GameMap, Monster, Random, SeededRandom, StatGrowth, Unit, UnitDefinitions, UnitGenerationError,
-    UnitKind, generate_unit,
+    Battle, BattleOutcome, BattleStartError, EXPERIENCE_PER_THREAT, EnemyDefinitions,
+    ExperienceGain, GameMap, Random, SeededRandom, StatGrowth, Unit, UnitDefinitions,
+    UnitGenerationError, UnitKind, generate_unit, threat_budget,
 };
 use std::fmt::{Display, Formatter};
 
@@ -14,8 +14,10 @@ pub const STARTING_SQUAD_SIZE: usize = 3;
 /// One Expedition, from assembling the squad onwards.
 ///
 /// 1. The starting squad is picked from offers, one unit at a time, see [Run::pick]
-/// 2. [Run::start_battle] starts a battle with the squad
-/// 3. After a victory, [Run::reward_victory] gives every squad unit experience, which may level it up, and
+/// 2. [Run::start_battle] starts a battle with the squad, against enemies generated for a threat budget that
+///    grows with every battle, see [Run::threat_budget]
+/// 3. After a victory, [Run::reward_victory] gives every squad unit experience for the defeated enemies,
+///    which may level it up, and
 ///    offers units again: the player picks one of them, which joins the squad, or skips the reward, see
 ///    [Run::skip_reward]. Then the next battle can start.
 ///
@@ -32,6 +34,8 @@ pub struct Run {
     random: SeededRandom,
     squad: Vec<Unit>,
     stage: Stage,
+    /// How many battles the run has started.
+    battles_started: u32,
 }
 
 /// Where a [Run] stands, with what is offered there.
@@ -67,6 +71,7 @@ impl Run {
             random,
             squad: Vec::new(),
             stage: Stage::StartingSquad { offer },
+            battles_started: 0,
         })
     }
 
@@ -78,6 +83,17 @@ impl Run {
     /// The run's source of randomness, for everything that happens later in the run.
     pub fn random_mut(&mut self) -> &mut SeededRandom {
         &mut self.random
+    }
+
+    /// The threat budget of the run's next battle, or of the current one while it is going on: see
+    /// [threat_budget].
+    #[must_use]
+    pub fn threat_budget(&self) -> u32 {
+        let index = match self.stage {
+            Stage::InBattle => self.battles_started.saturating_sub(1),
+            _ => self.battles_started,
+        };
+        threat_budget(index)
     }
 
     #[must_use]
@@ -157,27 +173,36 @@ impl Run {
     }
 
     /// Starts the next battle on `map` with the squad, drawing the spawn position set and the enemies
-    /// from the run's randomness, see [Battle::start]. Every squad unit takes part, at full health and
+    /// from the run's randomness, see [Battle::start]. The enemies are generated for the
+    /// [Run::threat_budget]. Every squad unit takes part, at full health and
     /// without status effects, units that died in an earlier battle included.
     ///
     /// Nothing changes if the battle cannot start, except that the run's randomness may have moved on.
     pub fn start_battle(
         &mut self,
         map: &GameMap,
-        monsters: &Definitions<Monster>,
+        enemies: EnemyDefinitions,
     ) -> Result<Battle, StartBattleError> {
         if !self.can_start_battle() {
             return Err(StartBattleError::NotReady);
         }
 
-        let battle = Battle::start(map, &self.squad, monsters, &mut self.random)
-            .map_err(StartBattleError::Battle)?;
+        let battle = Battle::start(
+            map,
+            &self.squad,
+            self.threat_budget(),
+            enemies,
+            &mut self.random,
+        )
+        .map_err(StartBattleError::Battle)?;
         self.stage = Stage::InBattle;
+        self.battles_started = self.battles_started.saturating_add(1);
         Ok(battle)
     }
 
     /// Ends the battle the run started in victory. Every squad unit took part in it, see [Run::start_battle],
-    /// and gains [EXPERIENCE_PER_VICTORY] experience, units that died included, see [Unit::gain_experience].
+    /// and gains [EXPERIENCE_PER_THREAT] experience per point of threat of the defeated enemies (see
+    /// [Battle::defeated_threat]), units that died included, see [Unit::gain_experience].
     /// A humanoid's stats grow by the sum of its class's and race's [StatGrowth]. Then [OFFER_SIZE] new
     /// random units are offered as a reward, see [Run::pick] and [Run::skip_reward].
     ///
@@ -204,12 +229,15 @@ impl Run {
             .map(|(index, unit)| growth(unit, definitions).ok_or(RewardError::NoGrowth { index }))
             .collect::<Result<Vec<_>, _>>()?;
 
+        let experience = battle
+            .defeated_threat()
+            .saturating_mul(EXPERIENCE_PER_THREAT);
         let mut random = self.random.clone();
         let mut squad = self.squad.clone();
         let gains = squad
             .iter_mut()
             .zip(growths)
-            .map(|(unit, growth)| unit.gain_experience(EXPERIENCE_PER_VICTORY, growth, &mut random))
+            .map(|(unit, growth)| unit.gain_experience(experience, growth, &mut random))
             .collect();
         let offer = generate_offer(&mut random, definitions).map_err(RewardError::Generation)?;
 
@@ -335,12 +363,13 @@ mod tests {
         OFFER_SIZE, PickError, RewardError, Run, RunStage, STARTING_SQUAD_SIZE, SkipRewardError,
         StartBattleError, generate_offer,
     };
+    use crate::encounter::test_fixtures::{SLIME, TestEnemies};
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
-        ActiveStatusEffect, BaseStats, Battle, BattleOutcome, BattleUnitId, Definitions,
-        ENEMY_MONSTER, EXPERIENCE_PER_LEVEL, EXPERIENCE_PER_VICTORY, GameMap, Hex, HexagonalMap,
-        Id, Modifiers, Monster, SpawnTiles, StatGrowth, StatusEffect, TeamId, TileData,
+        ActiveStatusEffect, Battle, BattleOutcome, BattleUnitId, Definitions, EXPERIENCE_PER_LEVEL,
+        EXPERIENCE_PER_THREAT, GameMap, Hex, HexagonalMap, Id, Modifiers, SpawnTiles, StatusEffect,
+        TeamId, TileData, threat_budget,
     };
     use pretty_assertions::assert_eq;
 
@@ -494,31 +523,38 @@ mod tests {
         }
     }
 
-    fn monsters() -> Definitions<Monster> {
-        Definitions::from_iter([(
-            ENEMY_MONSTER,
-            Monster {
-                name: "Slime".to_string(),
-                description: String::new(),
-                base_stats: BaseStats {
-                    health: 1,
-                    mana: 1,
-                    movement: 1,
-                    jump: 1,
-                    strength: 1,
-                    speed: 1,
-                },
-                base_attack: 1,
-                skills: Vec::new(),
-                growth: StatGrowth::default(),
-            },
-        )])
+    /// The issue's slime pack: 1 to 5 slimes costing 3, plus 2 per level.
+    fn enemies() -> TestEnemies {
+        TestEnemies::slime_pack()
+    }
+
+    fn enemy_ids(battle: &Battle) -> Vec<BattleUnitId> {
+        battle
+            .units()
+            .filter(|(_, unit)| unit.team == TeamId::Enemy)
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Kills every enemy and ends the battle in victory.
+    fn defeat_enemies(battle: &mut Battle) {
+        for id in enemy_ids(battle) {
+            battle.unit_mut(id).unit.current_health = 0;
+        }
+        battle.end(BattleOutcome::Victory);
+    }
+
+    /// The experience every squad unit gains from winning `battle`.
+    fn experience(battle: &Battle) -> u32 {
+        battle.defeated_threat() * EXPERIENCE_PER_THREAT
     }
 
     /// Starts the run's next battle and wins it right away.
     fn win_battle(run: &mut Run, map: &GameMap) -> Battle {
-        let mut battle = run.start_battle(map, &monsters()).unwrap();
-        battle.end(BattleOutcome::Victory);
+        let mut battle = run
+            .start_battle(map, enemies().as_enemy_definitions())
+            .unwrap();
+        defeat_enemies(&mut battle);
         battle
     }
 
@@ -557,7 +593,7 @@ mod tests {
         let mut run = start(5, &definitions);
         run.pick(0, definitions.as_unit_definitions()).unwrap();
 
-        let result = run.start_battle(&map(), &monsters());
+        let result = run.start_battle(&map(), enemies().as_enemy_definitions());
 
         assert_eq!(Some(StartBattleError::NotReady), result.err());
         assert_eq!(RunStage::StartingSquad, run.stage());
@@ -568,7 +604,9 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
 
-        let battle = run.start_battle(&map(), &monsters()).unwrap();
+        let battle = run
+            .start_battle(&map(), enemies().as_enemy_definitions())
+            .unwrap();
 
         let units: Vec<_> = battle
             .unplaced_squad_units()
@@ -593,7 +631,9 @@ mod tests {
     fn a_battle_that_is_not_won_is_not_rewarded() {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
-        let mut battle = run.start_battle(&map(), &monsters()).unwrap();
+        let mut battle = run
+            .start_battle(&map(), enemies().as_enemy_definitions())
+            .unwrap();
 
         let ongoing = run.reward_victory(&battle, definitions.as_unit_definitions());
         battle.end(BattleOutcome::Defeat);
@@ -682,7 +722,7 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = rewarded_run(5, &definitions);
 
-        let result = run.start_battle(&map(), &monsters());
+        let result = run.start_battle(&map(), enemies().as_enemy_definitions());
 
         assert_eq!(Some(StartBattleError::NotReady), result.err());
         assert_eq!(RunStage::Reward, run.stage());
@@ -693,7 +733,9 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
         let map = map();
-        let mut battle = run.start_battle(&map, &monsters()).unwrap();
+        let mut battle = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
         for id in squad_ids(&battle) {
             battle.unit_mut(id).unit.current_health = 1;
             battle.apply_status_effect(id, status_effect());
@@ -703,7 +745,9 @@ mod tests {
             .unwrap();
         run.skip_reward().unwrap();
 
-        let next = run.start_battle(&map, &monsters()).unwrap();
+        let next = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
 
         for (_, unit) in next.unplaced_squad_units() {
             assert_eq!(unit.unit.stats.max_health, unit.unit.current_health);
@@ -716,7 +760,9 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
         let map = map();
-        let mut battle = run.start_battle(&map, &monsters()).unwrap();
+        let mut battle = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
         let fallen = squad_ids(&battle)[0];
         battle.unit_mut(fallen).unit.current_health = 0;
         battle.end(BattleOutcome::Victory);
@@ -724,7 +770,9 @@ mod tests {
             .unwrap();
         run.skip_reward().unwrap();
 
-        let next = run.start_battle(&map, &monsters()).unwrap();
+        let next = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
 
         assert_eq!(STARTING_SQUAD_SIZE, next.unplaced_squad_units().count());
         assert!(next.unplaced_squad_units().all(|(_, unit)| unit.is_alive()));
@@ -737,16 +785,25 @@ mod tests {
         run.skip_reward().unwrap();
         let map = map();
         let mut expected_random = run.random_mut().clone();
-        let expected = Battle::start(&map, run.squad(), &monsters(), &mut expected_random).unwrap();
+        let expected = Battle::start(
+            &map,
+            run.squad(),
+            threat_budget(1),
+            enemies().as_enemy_definitions(),
+            &mut expected_random,
+        )
+        .unwrap();
 
-        let next = run.start_battle(&map, &monsters()).unwrap();
+        let next = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
 
         assert_eq!(expected, next);
         let slimes = next
             .units()
             .filter(|(_, unit)| unit.team == TeamId::Enemy)
             .count();
-        assert!((1..=3).contains(&slimes));
+        assert!((1..=5).contains(&slimes));
     }
 
     #[test]
@@ -759,7 +816,9 @@ mod tests {
             run.reward_victory(&first, definitions.as_unit_definitions())
                 .unwrap();
             run.pick(1, definitions.as_unit_definitions()).unwrap();
-            let second = run.start_battle(&map, &monsters()).unwrap();
+            let second = run
+                .start_battle(&map, enemies().as_enemy_definitions())
+                .unwrap();
             (first, second)
         };
 
@@ -770,10 +829,13 @@ mod tests {
     fn every_squad_unit_gains_experience_after_a_won_battle_dead_units_included() {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
-        let mut battle = run.start_battle(&map(), &monsters()).unwrap();
+        let mut battle = run
+            .start_battle(&map(), enemies().as_enemy_definitions())
+            .unwrap();
         let fallen = squad_ids(&battle)[0];
         battle.unit_mut(fallen).unit.current_health = 0;
-        battle.end(BattleOutcome::Victory);
+        defeat_enemies(&mut battle);
+        let experience = experience(&battle);
 
         let gains = run
             .reward_victory(&battle, definitions.as_unit_definitions())
@@ -781,14 +843,12 @@ mod tests {
 
         assert_eq!(STARTING_SQUAD_SIZE, gains.len());
         for (gain, unit) in gains.iter().zip(run.squad()) {
-            assert_eq!(EXPERIENCE_PER_VICTORY, gain.experience_gained);
+            assert_eq!(experience, gain.experience_gained);
             assert_eq!((1, 0), (gain.level_before, gain.experience_before));
-            assert_eq!(1, gain.level_ups.len());
-            assert_eq!(2, unit.level);
-            assert_eq!(
-                EXPERIENCE_PER_VICTORY - EXPERIENCE_PER_LEVEL,
-                unit.experience
-            );
+            let levels = experience / EXPERIENCE_PER_LEVEL;
+            assert_eq!(levels as usize, gain.level_ups.len());
+            assert_eq!(1 + levels, unit.level);
+            assert_eq!(experience % EXPERIENCE_PER_LEVEL, unit.experience);
         }
     }
 
@@ -797,21 +857,22 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
         let map = map();
-        let mut level_ups = Vec::new();
+        let mut total = 0;
+        let mut level_ups = 0;
 
         for _ in 0..5 {
             let battle = win_battle(&mut run, &map);
+            total += experience(&battle);
             let gains = run
                 .reward_victory(&battle, definitions.as_unit_definitions())
                 .unwrap();
-            level_ups.push(gains[0].level_ups.len());
+            level_ups += gains[0].level_ups.len() as u32;
             run.skip_reward().unwrap();
         }
 
-        // 120, 240, 360, 480 and 600 experience: the fifth victory gives two levels at once.
-        assert_eq!(vec![1, 1, 1, 1, 2], level_ups);
-        assert_eq!(7, run.squad()[0].level);
-        assert_eq!(0, run.squad()[0].experience);
+        assert_eq!(total / EXPERIENCE_PER_LEVEL, level_ups);
+        assert_eq!(1 + level_ups, run.squad()[0].level);
+        assert_eq!(total % EXPERIENCE_PER_LEVEL, run.squad()[0].experience);
     }
 
     #[test]
@@ -820,9 +881,11 @@ mod tests {
         let mut run = ready_run(5, &definitions);
         let map = map();
         let before = run.squad().to_vec();
+        let mut total = 0;
 
         for _ in 0..20 {
             let battle = win_battle(&mut run, &map);
+            total += experience(&battle);
             let gains = run
                 .reward_victory(&battle, definitions.as_unit_definitions())
                 .unwrap();
@@ -845,7 +908,7 @@ mod tests {
 
         for (before, after) in before.iter().zip(run.squad()) {
             let levels = after.level - before.level;
-            assert_eq!(24, levels);
+            assert_eq!(total / EXPERIENCE_PER_LEVEL, levels);
             let grew = |before: u32, after: u32| (before..=before + 3 * levels).contains(&after);
             assert!(grew(before.stats.max_health, after.stats.max_health));
             assert!(grew(before.stats.speed, after.stats.speed));
@@ -874,17 +937,22 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
         let map = map();
-        let mut battle = run.start_battle(&map, &monsters()).unwrap();
+        let mut battle = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
         for id in squad_ids(&battle) {
             battle.unit_mut(id).unit.current_health = 0;
             battle.apply_status_effect(id, status_effect());
         }
-        battle.end(BattleOutcome::Victory);
+        defeat_enemies(&mut battle);
+        let level = 1 + experience(&battle) / EXPERIENCE_PER_LEVEL;
         run.reward_victory(&battle, definitions.as_unit_definitions())
             .unwrap();
         run.skip_reward().unwrap();
 
-        let next = run.start_battle(&map, &monsters()).unwrap();
+        let next = run
+            .start_battle(&map, enemies().as_enemy_definitions())
+            .unwrap();
 
         let units: Vec<_> = next
             .unplaced_squad_units()
@@ -892,7 +960,7 @@ mod tests {
             .collect();
         assert_eq!(run.squad(), units);
         for (_, unit) in next.unplaced_squad_units() {
-            assert_eq!(2, unit.unit.level);
+            assert_eq!(level, unit.unit.level);
             assert_eq!(unit.unit.stats.max_health, unit.unit.current_health);
             assert!(unit.status_effects().is_empty());
         }
@@ -903,7 +971,9 @@ mod tests {
         let definitions = TestDefinitions::varied();
         let mut run = ready_run(5, &definitions);
         let squad = run.squad().to_vec();
-        let mut battle = run.start_battle(&map(), &monsters()).unwrap();
+        let mut battle = run
+            .start_battle(&map(), enemies().as_enemy_definitions())
+            .unwrap();
         battle.end(BattleOutcome::Defeat);
 
         let _ = run.reward_victory(&battle, definitions.as_unit_definitions());
@@ -925,5 +995,65 @@ mod tests {
         assert_eq!(Err(RewardError::NoGrowth { index: 0 }), result);
         assert_eq!(squad, run.squad());
         assert_eq!(RunStage::InBattle, run.stage());
+    }
+
+    #[test]
+    fn the_threat_budget_is_10_in_the_first_battle_and_grows_by_5_per_battle() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+        let mut budgets = vec![run.threat_budget()];
+
+        for _ in 0..3 {
+            let battle = win_battle(&mut run, &map);
+            budgets.push(run.threat_budget());
+            run.reward_victory(&battle, definitions.as_unit_definitions())
+                .unwrap();
+            run.skip_reward().unwrap();
+            budgets.push(run.threat_budget());
+        }
+
+        // Before each battle, and during it.
+        assert_eq!(vec![10, 10, 15, 15, 20, 20, 25], budgets);
+    }
+
+    #[test]
+    fn experience_is_the_sum_of_the_defeated_enemies_costs_times_5() {
+        let definitions = TestDefinitions::varied();
+        let enemies = enemies();
+        let slime = enemies.monsters.get(SLIME).unwrap().threat;
+
+        for seed in 0..20 {
+            let mut run = ready_run(seed, &definitions);
+            let battle = win_battle(&mut run, &map());
+            let costs: u32 = enemy_ids(&battle)
+                .into_iter()
+                .map(|id| slime.cost(battle.unit(id).unwrap().unit.level))
+                .sum();
+
+            let gains = run
+                .reward_victory(&battle, definitions.as_unit_definitions())
+                .unwrap();
+
+            for gain in gains {
+                assert_eq!(costs * 5, gain.experience_gained);
+            }
+        }
+    }
+
+    #[test]
+    fn enemies_left_alive_give_no_experience() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let mut battle = run
+            .start_battle(&map(), enemies().as_enemy_definitions())
+            .unwrap();
+        battle.end(BattleOutcome::Victory);
+
+        let gains = run
+            .reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+
+        assert!(gains.iter().all(|gain| gain.experience_gained == 0));
     }
 }

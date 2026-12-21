@@ -8,18 +8,18 @@ use crate::battle::{
     UseSkillCommand,
 };
 use crate::data::{
-    MonsterManifest, SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest,
-    WeaponManifest,
+    EncounterManifest, MonsterManifest, SkillManifest, StatusEffectManifest, UnitClassManifest,
+    UnitRaceManifest, WeaponManifest,
 };
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use simulation::{
-    BaseStats, Battle, BattleOutcome, BattleUnitId, Condition, Definitions, ENEMY_MONSTER, GameMap,
-    Hex, HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE, Skill, SkillEffect,
-    SpawnSide, SpawnTiles, StatGrowth, StatusEffect, TargetShape, TeamId, TeamOwner, TileData,
-    UnitClass, UnitDefinitions, UnitRace, Weapon,
+    BaseStats, Battle, BattleOutcome, BattleUnitId, Condition, Definitions, Encounter,
+    EncounterEnemy, GameMap, Hex, HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE,
+    Skill, SkillEffect, SpawnSide, SpawnTiles, StatGrowth, StatusEffect, TargetShape, TeamId,
+    TeamOwner, Threat, TileData, UnitClass, UnitDefinitions, UnitRace, Weapon,
 };
 use std::time::Duration;
 
@@ -34,17 +34,43 @@ fn stats() -> BaseStats {
     }
 }
 
-/// The slime, knowing `skills`.
+/// The only monster of the tests.
+pub(crate) const SLIME: Id<Monster> = Id::from_name("Slime");
+
+/// The slime, knowing `skills`. It costs 3 threat, plus 2 per level, and does not grow.
 fn monsters(skills: Vec<Id<Skill>>) -> Definitions<Monster> {
     Definitions::from_iter([(
-        ENEMY_MONSTER,
+        SLIME,
         Monster {
             name: "Slime".to_string(),
             description: String::new(),
             base_stats: stats(),
             growth: StatGrowth::default(),
+            threat: Threat {
+                base: 3,
+                per_level: 2,
+            },
             base_attack: 1,
             skills,
+        },
+    )])
+}
+
+/// 1 to 3 slimes for any budget, with a level spread of 2.
+fn encounters() -> Definitions<Encounter> {
+    Definitions::from_iter([(
+        Id::from_name("Slimes"),
+        Encounter {
+            name: "Slimes".to_string(),
+            description: String::new(),
+            min_budget: 0,
+            max_budget: None,
+            max_level_spread: 2,
+            enemies: vec![EncounterEnemy {
+                monster: SLIME,
+                min_count: 1,
+                max_count: 3,
+            }],
         },
     )])
 }
@@ -212,8 +238,9 @@ pub(super) fn map(spawn_positions: Vec<SpawnTiles>) -> GameMap {
 }
 
 fn roomy_spawn_tiles() -> SpawnTiles {
-    let row = |y| (-3..=0).map(|x| Hex::new(x, y)).collect();
-    SpawnTiles::new(row(2), row(-1)).unwrap()
+    let row = |y, xs: std::ops::RangeInclusive<i32>| xs.map(|x| Hex::new(x, y)).collect();
+    // Every tile lies on the map of radius 3.
+    SpawnTiles::new(row(2, -3..=0), row(-1, -2..=1)).unwrap()
 }
 
 /// An app running only the battle rules, without the screen, in the squad selection.
@@ -235,6 +262,9 @@ pub(crate) fn app(squad_size: usize) -> App {
     app.insert_resource(MonsterManifest {
         definitions: monsters(Vec::new()),
         visuals: Default::default(),
+    });
+    app.insert_resource(EncounterManifest {
+        definitions: encounters(),
     });
     app.insert_resource(SkillManifest {
         definitions: skills(),

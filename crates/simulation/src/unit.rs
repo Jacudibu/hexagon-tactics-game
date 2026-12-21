@@ -170,6 +170,7 @@ mod tests {
             description: String::new(),
             base_stats: stats(7, 8, 2, 1, 3, 9),
             growth: StatGrowth::default(),
+            threat: crate::Threat::default(),
             base_attack: 1,
             skills: vec![Id::from_name("Melee Attack")],
         }

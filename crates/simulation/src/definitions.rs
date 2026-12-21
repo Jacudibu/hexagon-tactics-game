@@ -1,4 +1,4 @@
-use crate::{BaseStats, Id, StatGrowth};
+use crate::{BaseStats, Id, StatGrowth, Threat};
 use hexx::Hex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -91,8 +91,10 @@ pub struct Monster {
     pub base_stats: BaseStats,
     pub base_attack: u32,
     pub skills: Vec<Id<Skill>>,
-    /// How much the monster grows with each level. Not used yet: monsters stay at level 1 for now.
+    /// How much the monster grows with each level.
     pub growth: StatGrowth,
+    /// How much of a battle's threat budget the monster costs, depending on its level.
+    pub threat: Threat,
 }
 
 /// Something a unit can do in battle, such as an attack.

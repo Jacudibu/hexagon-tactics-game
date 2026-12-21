@@ -66,7 +66,7 @@ pub fn generate_unit(
 ///
 /// [Definitions] iterate in an order that changes between program runs,
 /// which would make the same seed produce different units.
-fn sorted_ids<T>(definitions: &Definitions<T>) -> Vec<Id<T>> {
+pub(crate) fn sorted_ids<T>(definitions: &Definitions<T>) -> Vec<Id<T>> {
     let mut ids: Vec<Id<T>> = definitions.iter().map(|(id, _)| id).collect();
     ids.sort();
     ids
