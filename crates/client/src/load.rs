@@ -26,7 +26,10 @@ pub struct HighlightMaterials {
     pub range_medium: Handle<StandardMaterial>,
     pub range_dark: Handle<StandardMaterial>,
     pub path_dot: Handle<StandardMaterial>,
+    /// The [AttackShade](crate::map::AttackShade)s, from the lightest to the strongest.
+    pub attack_range: Handle<StandardMaterial>,
     pub attack: Handle<StandardMaterial>,
+    pub attack_hovered: Handle<StandardMaterial>,
     pub active_unit: Handle<StandardMaterial>,
     pub player_spawn: Handle<StandardMaterial>,
     pub enemy_spawn: Handle<StandardMaterial>,
@@ -191,9 +194,22 @@ pub fn load_materials(
             alpha_mode: AlphaMode::Blend,
             ..default()
         }),
+        attack_range: materials.add(StandardMaterial {
+            base_color: Color::Srgba(Srgba::new(1.0, 0.75, 0.75, 1.0)),
+            base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+        // Without a texture, so the base color's alpha makes it stand out more than the range.
         attack: materials.add(StandardMaterial {
-            base_color: Color::Srgba(Srgba::new(1.0, 0.0, 0.0, 1.0)),
-            base_color_texture: Some(asset_server.load("textures/tile_cursor_attack.png")),
+            base_color: Color::Srgba(Srgba::new(0.9, 0.1, 0.1, 0.5)),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+        attack_hovered: materials.add(StandardMaterial {
+            base_color: Color::Srgba(Srgba::new(1.0, 0.0, 0.0, 0.8)),
             unlit: true,
             alpha_mode: AlphaMode::Blend,
             ..default()

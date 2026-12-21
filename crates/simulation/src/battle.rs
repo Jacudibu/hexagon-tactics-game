@@ -1,4 +1,5 @@
 mod movement;
+mod skill_use;
 mod timeline;
 
 use crate::pathfinding::{FindPathParams, Occupant, Occupants, find_path, reachable_tiles};
@@ -6,6 +7,7 @@ use crate::{Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, Te
 use hexx::Hex;
 pub use movement::{MAX_FLUID_DEPTH, MOVEMENT_COST};
 use movement::{MovementCost, max_steps, movement_cost};
+pub use skill_use::{SkillError, SkillHit, SkillUse};
 use std::fmt::{Display, Formatter};
 pub use timeline::{
     ACTION_POINTS_PER_TURN, CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, TURN_THRESHOLD, Turn,
@@ -320,7 +322,7 @@ pub struct ReachableTile {
 impl Battle {
     /// Where the active unit `id` would move to reach `to`, and what it would cost, without moving it.
     ///
-    /// The path is the shortest one. It passes through allies but never through enemies, and never ends
+    /// The path is the shortest one. It passes through allies but never through enemies or corpses, and never ends
     /// on a tile another unit stands on. Height differences up and down are limited by the unit's `jump`,
     /// and fluids deeper than [MAX_FLUID_DEPTH] cannot be entered. Steps beyond the movement left in the
     /// turn are bought automatically, see [MOVEMENT_COST].
@@ -429,7 +431,8 @@ impl Battle {
             .active_turn_mut(id)
     }
 
-    /// What stands in the way of unit `id` when it moves: its allies can be passed, its enemies cannot.
+    /// What stands in the way of unit `id` when it moves: its allies can be passed, its enemies and corpses
+    /// cannot.
     fn occupants_for(&self, id: BattleUnitId) -> Occupants {
         let Some(mover) = self.unit(id) else {
             return Occupants::new();
@@ -437,8 +440,8 @@ impl Battle {
         self.placed_units()
             .filter(|(other, _)| *other != id)
             .filter_map(|(other, hex)| {
-                let team = self.unit(other)?.team;
-                let occupant = if team.is_enemy_of(mover.team) {
+                let other = self.unit(other)?;
+                let occupant = if !other.is_alive() || other.team.is_enemy_of(mover.team) {
                     Occupant::Blocking
                 } else {
                     Occupant::Passable
@@ -594,13 +597,13 @@ mod tests {
     use super::{
         ACTION_POINTS_PER_TURN, Battle, BattlePhase, BattleStartError, BattleUnitId, ENEMY_MONSTER,
         MAX_ENEMIES, MIN_ENEMIES, MOVEMENT_COST, MoveError, PlacementError, ReachableTile,
-        StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
+        SkillError, SkillHit, StartTurnsError, TURN_THRESHOLD, Turn, TurnError,
     };
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
-        BaseStats, Definitions, GameMap, Hex, HexagonalMap, Id, Monster, SeededRandom, SpawnSide,
-        SpawnTiles, TeamId, TileData, Unit, UnitKind, generate_unit,
+        BaseStats, Definitions, GameMap, Hex, HexagonalMap, Id, Monster, SeededRandom, Skill,
+        SpawnSide, SpawnTiles, TeamId, TileData, Unit, UnitKind, generate_unit,
     };
     use pretty_assertions::assert_eq;
 
@@ -1482,5 +1485,342 @@ mod tests {
             hex: Hex::new(4, 0),
             action_points: 2
         }));
+    }
+
+    const MELEE: Id<Skill> = Id::from_name("Melee Attack");
+    const RANGED: Id<Skill> = Id::from_name("Ranged Attack");
+    /// Hits allies only.
+    const ALLY_BONK: Id<Skill> = Id::from_name("Ally Bonk");
+    /// Hits the caster only.
+    const SELF_BONK: Id<Skill> = Id::from_name("Self Bonk");
+
+    fn skill(name: &str, range: (u8, u8), targets: (bool, bool, bool)) -> (Id<Skill>, Skill) {
+        let (can_target_enemies, can_target_allies, can_target_self) = targets;
+        (
+            Id::from_name(name),
+            Skill {
+                name: name.to_string(),
+                description: String::new(),
+                ap_cost: 2,
+                min_range: range.0,
+                max_range: range.1,
+                can_target_enemies,
+                can_target_allies,
+                can_target_self,
+            },
+        )
+    }
+
+    /// Melee and ranged attacks on enemies, and bonks on allies or the caster, each for 2 AP.
+    fn skills() -> Definitions<Skill> {
+        Definitions::from_iter([
+            skill("Melee Attack", (1, 1), (true, false, false)),
+            skill("Ranged Attack", (2, 4), (true, false, false)),
+            skill("Ally Bonk", (1, 1), (false, true, false)),
+            skill("Self Bonk", (0, 0), (false, false, true)),
+        ])
+    }
+
+    /// A [moving_battle] whose units know every skill of [skills], have 100 health, a base attack of 3
+    /// and a strength of 2.
+    fn attack_battle(
+        map: &mut GameMap,
+        player: &[(i32, i32)],
+        enemy: &[(i32, i32)],
+    ) -> (Battle, BattleUnitId) {
+        let (mut battle, unit) = moving_battle(map, player, enemy);
+        for battle_unit in &mut battle.units {
+            let unit = &mut battle_unit.unit;
+            unit.skills = vec![MELEE, RANGED, ALLY_BONK, SELF_BONK];
+            unit.stats.max_health = 100;
+            unit.current_health = 100;
+            unit.base_attack = 3;
+            unit.stats.strength = 2;
+        }
+        (battle, unit)
+    }
+
+    fn health(battle: &Battle, id: BattleUnitId) -> u32 {
+        battle.unit(id).unwrap().unit.current_health
+    }
+
+    #[test]
+    fn a_skill_can_only_target_units_its_flags_allow() {
+        let mut map = map(Vec::new());
+        let (battle, unit) = attack_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 1)]);
+        let skills = skills();
+        let (me, ally, enemy) = (Hex::new(0, 0), Hex::new(1, 0), Hex::new(0, 1));
+        let target = |skill, hex| battle.plan_skill(unit, skill, &skills, hex).map(|_| ());
+
+        assert_eq!(Ok(()), target(MELEE, enemy));
+        assert_eq!(Err(SkillError::NotAllowedTarget), target(MELEE, ally));
+        assert_eq!(Ok(()), target(ALLY_BONK, ally));
+        assert_eq!(Err(SkillError::NotAllowedTarget), target(ALLY_BONK, enemy));
+        assert_eq!(Ok(()), target(SELF_BONK, me));
+        assert_eq!(
+            vec![enemy],
+            battle.skill_targets(&map, unit, MELEE, &skills)
+        );
+        assert_eq!(
+            vec![ally],
+            battle.skill_targets(&map, unit, ALLY_BONK, &skills)
+        );
+        assert_eq!(
+            vec![me],
+            battle.skill_targets(&map, unit, SELF_BONK, &skills)
+        );
+    }
+
+    #[test]
+    fn allies_do_not_cover_the_caster_and_empty_tiles_cannot_be_targeted() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 3)]);
+        let near_bonk = Id::from_name("Near Ally Bonk");
+        let mut skills = skills();
+        skills.insert(
+            near_bonk,
+            skill("Near Ally Bonk", (0, 1), (false, true, false)).1,
+        );
+        battle.units[unit.0].unit.skills.push(near_bonk);
+
+        assert_eq!(
+            Err(SkillError::NotAllowedTarget),
+            battle.plan_skill(unit, near_bonk, &skills, Hex::new(0, 0))
+        );
+        assert_eq!(
+            Err(SkillError::NoTarget),
+            battle.plan_skill(unit, RANGED, &skills, Hex::new(2, 0))
+        );
+    }
+
+    #[test]
+    fn a_skill_can_only_target_units_within_its_range() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        let skills = skills();
+        let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
+
+        for (hex, melee, ranged) in [
+            (Hex::new(0, 1), Ok(()), Err(SkillError::OutOfRange)),
+            (Hex::new(0, 2), Err(SkillError::OutOfRange), Ok(())),
+            (Hex::new(0, 4), Err(SkillError::OutOfRange), Ok(())),
+            (
+                Hex::new(0, 5),
+                Err(SkillError::OutOfRange),
+                Err(SkillError::OutOfRange),
+            ),
+        ] {
+            battle.placements[0] = super::Placement { unit: enemy, hex };
+            let target = |skill| battle.plan_skill(unit, skill, &skills, hex).map(|_| ());
+            assert_eq!(melee, target(MELEE), "{hex:?}");
+            assert_eq!(ranged, target(RANGED), "{hex:?}");
+        }
+    }
+
+    #[test]
+    fn the_skill_range_holds_every_map_tile_within_the_minimum_and_maximum_distance() {
+        let mut map = map(Vec::new());
+        let (battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        let skills = skills();
+
+        let range = battle.skill_range(&map, unit, RANGED, &skills);
+
+        // Rings of distance 2, 3 and 4 hold 6 tiles per step of distance.
+        assert_eq!(6 * (2 + 3 + 4), range.len());
+        assert!(range.iter().all(|hex| {
+            let distance = Hex::ZERO.unsigned_distance_to(*hex);
+            (2..=4).contains(&distance)
+        }));
+        // Near the edge, the range ends with the map.
+        let (battle, unit) = attack_battle(&mut map, &[(0, 4)], &[(0, 1)]);
+        let range = battle.skill_range(&map, unit, RANGED, &skills);
+        assert!(range.iter().all(|hex| map.get_tile(*hex).is_some()));
+    }
+
+    #[test]
+    fn dead_units_cannot_be_targeted() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        let skills = skills();
+        let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
+        battle.units[enemy.0].unit.current_health = 1;
+        battle
+            .use_skill(unit, MELEE, &skills, Hex::new(0, 1))
+            .unwrap();
+
+        assert_eq!(
+            Err(SkillError::NoTarget),
+            battle.plan_skill(unit, MELEE, &skills, Hex::new(0, 1))
+        );
+        assert!(battle.skill_targets(&map, unit, MELEE, &skills).is_empty());
+    }
+
+    #[test]
+    fn a_unit_can_only_use_skills_it_knows() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        battle.units[unit.0].unit.skills = vec![RANGED];
+
+        assert_eq!(
+            Err(SkillError::NotItsSkill),
+            battle.plan_skill(unit, MELEE, &skills(), Hex::new(0, 1))
+        );
+    }
+
+    #[test]
+    fn only_the_active_unit_can_use_skills() {
+        let mut map = map(Vec::new());
+        let (mut battle, active) = attack_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 1)]);
+        let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
+
+        let result = battle.use_skill(enemy, MELEE, &skills(), Hex::new(0, 0));
+
+        assert_eq!(
+            Err(SkillError::NotItsTurn(TurnError::NotTheActiveUnit(active))),
+            result
+        );
+        assert_eq!(100, health(&battle, active));
+    }
+
+    #[test]
+    fn skills_cannot_be_used_while_placing() {
+        let map = map(vec![spawn_tiles(&[(0, 0)], &[(0, 1)])]);
+        let mut battle = start(&map, 1, &mut FixedRandom::new([0, 0, 0]));
+        let unit = squad_ids(&battle)[0];
+        battle.place(unit, Hex::new(0, 0)).unwrap();
+        battle.units[unit.0].unit.skills = vec![MELEE];
+
+        assert_eq!(
+            Err(SkillError::NotItsTurn(TurnError::TurnsNotStarted)),
+            battle.use_skill(unit, MELEE, &skills(), Hex::new(0, 1))
+        );
+    }
+
+    #[test]
+    fn using_a_skill_spends_its_ap_cost_and_works_several_times_per_turn() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        let skills = skills();
+
+        let first = battle
+            .use_skill(unit, MELEE, &skills, Hex::new(0, 1))
+            .unwrap();
+        assert_eq!(2, first.action_points);
+        assert_eq!(ACTION_POINTS_PER_TURN - 2, turn(&battle).action_points);
+
+        battle
+            .use_skill(unit, MELEE, &skills, Hex::new(0, 1))
+            .unwrap();
+        assert_eq!(ACTION_POINTS_PER_TURN - 4, turn(&battle).action_points);
+    }
+
+    #[test]
+    fn using_a_skill_without_enough_action_points_fails_and_changes_nothing() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
+        battle
+            .timeline
+            .as_mut()
+            .unwrap()
+            .active_turn_mut(unit)
+            .unwrap()
+            .action_points = 1;
+
+        let result = battle.use_skill(unit, MELEE, &skills(), Hex::new(0, 1));
+
+        assert_eq!(Err(SkillError::NotEnoughActionPoints), result);
+        assert_eq!(1, turn(&battle).action_points);
+        assert_eq!(100, health(&battle, enemy));
+    }
+
+    #[test]
+    fn a_skill_deals_base_attack_plus_strength_and_reports_the_hit() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 3)]);
+        let enemy = battle.unit_at(Hex::new(0, 3)).unwrap();
+
+        let skill_use = battle
+            .use_skill(unit, RANGED, &skills(), Hex::new(0, 3))
+            .unwrap();
+
+        assert_eq!(RANGED, skill_use.skill);
+        assert_eq!(Hex::new(0, 3), skill_use.target);
+        assert_eq!(
+            vec![SkillHit {
+                unit: enemy,
+                damage: 3 + 2,
+                died: false
+            }],
+            skill_use.hits
+        );
+        assert_eq!(100 - 5, health(&battle, enemy));
+    }
+
+    #[test]
+    fn a_unit_at_0_health_dies_leaves_the_turn_order_and_stays_as_a_corpse() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 1)]);
+        let enemy = battle.unit_at(Hex::new(0, 1)).unwrap();
+        battle.units[enemy.0].unit.current_health = 4;
+
+        let skill_use = battle
+            .use_skill(unit, MELEE, &skills(), Hex::new(0, 1))
+            .unwrap();
+
+        // The damage dealt is not capped at the health the unit had.
+        assert_eq!(
+            vec![SkillHit {
+                unit: enemy,
+                damage: 5,
+                died: true
+            }],
+            skill_use.hits
+        );
+        assert_eq!(0, health(&battle, enemy));
+        assert!(!battle.is_alive(enemy));
+        assert_eq!(None, battle.charge_time(enemy));
+        assert!(!battle.upcoming_turns(20).contains(&enemy));
+        assert_eq!(Some(Hex::new(0, 1)), battle.position(enemy));
+        assert_eq!(Some(enemy), battle.unit_at(Hex::new(0, 1)));
+        // The caster's turn goes on.
+        assert_eq!(unit, turn(&battle).unit);
+    }
+
+    #[test]
+    fn a_unit_killing_itself_passes_the_turn_on() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(0, 3)]);
+        battle.units[unit.0].unit.current_health = 1;
+
+        battle
+            .use_skill(unit, SELF_BONK, &skills(), Hex::new(0, 0))
+            .unwrap();
+
+        assert!(!battle.is_alive(unit));
+        assert_ne!(unit, turn(&battle).unit);
+        assert!(!battle.upcoming_turns(20).contains(&unit));
+    }
+
+    #[test]
+    fn corpses_block_their_tile_for_movement() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 4)]);
+        let ally = squad_ids(&battle)[1];
+        battle.units[ally.0].unit.current_health = 1;
+        battle
+            .use_skill(unit, ALLY_BONK, &skills(), Hex::new(1, 0))
+            .unwrap();
+        assert!(!battle.is_alive(ally));
+
+        // Alive, the ally could be passed; dead, the way leads around it.
+        let unit_move = battle.plan_move(&map, unit, Hex::new(2, 0)).unwrap();
+        assert!(!unit_move.path.contains(&Hex::new(1, 0)));
+        assert_eq!(
+            Err(MoveError::Unreachable),
+            battle.plan_move(&map, unit, Hex::new(1, 0))
+        );
+        let reachable = battle.reachable_tiles(&map, unit);
+        assert!(reachable.iter().all(|tile| tile.hex != Hex::new(1, 0)));
     }
 }

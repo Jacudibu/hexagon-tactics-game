@@ -85,11 +85,11 @@ fn rebuild_turn_order_bar(
         };
         // The sprites are loaded before the battle starts. Until then, an image shows at its own size.
         let size = images
-            .get(&visuals.sprite)
+            .get(&visuals.alive.sprite)
             .map(|image| image.size_f32() * SPRITE_SCALE);
 
         let entry = EntryContent {
-            sprite: visuals.sprite.clone(),
+            sprite: visuals.alive.sprite.clone(),
             sprite_size: size,
             name: battle_unit.unit.name.clone(),
             color: team_color(battle_unit.team),

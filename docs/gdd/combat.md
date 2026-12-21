@@ -30,13 +30,25 @@
   - [x] In move mode, the reachable tiles are highlighted in shades that get darker the more AP reaching them costs: within the steps left, with 2 more AP, with 4 more AP. Hovering a reachable tile shows the path there; clicking it moves the unit
   - [x] Entering move mode selects the active unit again. In move mode, clicking does not select other units; hovering them and their popups still work
   - [x] The unit walks along the path at 2 tiles per second, in a straight line from tile to tile, height changes included. Input is blocked while it walks
+- [x] The active unit attacks with its skills, spending AP (see "To try: action points" below)
+  - [x] Using a skill goes through a command, answered with the target, the damage dealt and whether the target died
+  - [x] Only the active unit uses skills, only skills it knows, and only with enough AP left; the skill's AP cost is spent. A unit can use skills several times per turn while it has the AP
+  - [x] Targeting flags in the skill data decide whom a skill can target: `can_target_enemies`, `can_target_allies` and `can_target_self`. Allies and enemies are decided by team; the caster is only covered by `can_target_self`, not by `can_target_allies` (a skill targeting the caster also needs a minimum range of 0). For now, Melee Attack, Ranged Attack and Fireball only target enemies
+  - [x] For now, every skill hits a single target: a living unit on the target tile that the skill's flags allow, within the skill's minimum and maximum hex distance of the caster. Empty tiles cannot be targeted. Height and line of sight do not matter
+  - [x] Damage (placeholder formula): base attack + strength, where the base attack is the weapon's for humanoids and the monster's own for monsters. There is no defense for now. The damage dealt is not capped at the target's health
+  - [x] A unit at 0 health dies: it leaves the turn order and stays on its tile as a corpse
+  - [x] Corpses block their tile: no unit can move through one or end a move on it
+  - [x] Corpses show the unit's dead sprite, defined next to its living sprite in the class and monster data, and can still be hovered and selected
+  - [x] Each skill of the active unit has a button next to "Move", disabled while the unit cannot afford the skill. Clicking one enters its attack mode; clicking it again or right-clicking leaves it. Only one of move mode and the attack modes is active at a time, and the unit stays in attack mode after attacking. Entering an attack mode selects the active unit again, as entering move mode does
+  - [x] In attack mode, the tiles within the skill's range are highlighted in a light red, the tiles with a valid target in a stronger red, and a hovered valid target that the unit can afford to attack in the strongest red, marking what the attack would hit. Clicking a valid target uses the skill on it
+  - [x] Dealt damage floats up from the target as a number, which does not block input (placeholder timing: it rises for 1.2 seconds)
 - [ ] Actions carry a time penalty that affects when the unit acts next
 - [x] Visible turn order bar
   - At the top center of the screen, showing the next 8 turns, starting with the active unit. Fast units can appear more than once
   - Each entry shows the unit's sprite and name, framed in its team's color as on the team rings; the active unit's entry is highlighted
   - Hovering an entry hovers its unit, clicking an entry selects it
 - Buffs are not shown in the turn order bar for now
-- [ ] Move, act, then move again is allowed
+- [x] Move, act, then move again is allowed
 - No RNG in battles: no hit chances, misses or random crits
 - Variety comes from passive effects and prep skills instead (see below)
 - [ ] What breaks a prep skill is defined per skill, not by a global rule
@@ -61,7 +73,7 @@
 Limited to moving and attacking at first, so it stays easy to change.
 - AP per turn: 4 (placeholder)
 - [x] Cost of moving: 2 AP buy as many steps as the unit's `movement` stat (placeholder). The steps can be spread over several moves in the same turn; leftover steps expire at the end of the turn. A move longer than the steps left buys the missing steps automatically, 2 AP per `movement` steps, as long as AP are left
-- Cost of a basic attack: TBD
+- [x] Cost of a basic attack: 2 AP (placeholder). Every skill's AP cost is part of its data (see units.md)
 - Cost of a strong attack: TBD
 - How spent AP turns into delay on the timeline: ending a turn costs 100 charge time, and every unspent AP gives 10 back (placeholders), so spending AP delays the unit's next turn
 

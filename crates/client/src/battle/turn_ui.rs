@@ -3,6 +3,7 @@ use crate::battle::move_animation::UnitsMoving;
 use crate::battle::unit_actions::SelectedUnitAction;
 use crate::battle::unit_stat_popups::SCREEN_MARGIN;
 use crate::battle::{BattleSystems, EndTurnCommand, players_turn};
+use crate::data::SkillManifest;
 use crate::map::ActiveUnitHighlights;
 use bevy::feathers::constants::{fonts, size};
 use bevy::feathers::controls::{ButtonVariant, FeathersButton};
@@ -12,11 +13,13 @@ use bevy::feathers::tokens;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
-use simulation::Battle;
+use simulation::{Battle, Id, Skill};
 
 /// The active unit's turn: its tile is highlighted on the map, and during the turn of a unit the player
-/// controls, its action points, the "Move" button and the "End turn" button are shown at the bottom
-/// center of the screen. The buttons are disabled while a unit is moving.
+/// controls, its action points, the "Move" button, one button per skill of the unit and the "End turn"
+/// button are shown at the bottom center of the screen. The buttons are disabled while a unit is moving.
+/// A skill's button is also disabled while the unit cannot afford the skill, unless its attack mode is
+/// chosen, so the button can still leave it.
 ///
 /// The camera does not move to the active unit.
 pub(super) struct TurnUiPlugin;
@@ -52,12 +55,30 @@ fn update_active_unit_highlight(mut commands: Commands, battle: Res<Battle>) {
 }
 
 /// What the turn controls show.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 struct TurnControls {
     action_points: u32,
     in_move_mode: bool,
+    skills: Vec<SkillControl>,
     /// Whether the buttons are disabled, as a unit is moving.
     disabled: bool,
+}
+
+/// What the button of one of the active unit's skills shows.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct SkillControl {
+    skill: Id<Skill>,
+    name: String,
+    /// Whether the skill's attack mode is chosen.
+    chosen: bool,
+    /// Whether the unit has the action points to use the skill.
+    affordable: bool,
+}
+
+/// The button entering and leaving the attack mode of `skill`.
+#[derive(Component, Debug)]
+struct SkillButton {
+    skill: Id<Skill>,
 }
 
 /// A row as wide as the screen, which only its children block picking in.
@@ -94,20 +115,36 @@ fn rebuild_turn_controls(
     mut commands: Commands,
     mut root: Single<(Entity, &mut TurnControlsRoot)>,
     battle: Res<Battle>,
+    skills: Res<SkillManifest>,
     action: Option<Res<State<SelectedUnitAction>>>,
     moving: UnitsMoving,
 ) {
-    let in_move_mode = action.is_some_and(|action| *action.get() == SelectedUnitAction::Move);
+    let action = action.map_or(SelectedUnitAction::None, |action| *action.get());
     let wanted = players_turn(&battle).map(|turn| TurnControls {
         action_points: turn.action_points,
-        in_move_mode,
+        in_move_mode: action == SelectedUnitAction::Move,
+        skills: battle
+            .unit(turn.unit)
+            .map(|unit| unit.unit.skills.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|id| {
+                let skill = skills.definitions.get(*id)?;
+                Some(SkillControl {
+                    skill: *id,
+                    name: skill.name.clone(),
+                    chosen: action == SelectedUnitAction::Attack(*id),
+                    affordable: u32::from(skill.ap_cost) <= turn.action_points,
+                })
+            })
+            .collect(),
         disabled: moving.any(),
     });
     let (root, shown) = &mut *root;
     if shown.shown == wanted {
         return;
     }
-    shown.shown = wanted;
+    shown.shown.clone_from(&wanted);
 
     let root = *root;
     commands.entity(root).despawn_related::<Children>();
@@ -116,12 +153,24 @@ fn rebuild_turn_controls(
     };
 
     commands.spawn_scene(action_points(root, controls.action_points));
-    let buttons = [
+    let mut buttons = vec![
         commands
             .spawn_scene(move_button(root, controls.in_move_mode))
             .id(),
-        commands.spawn_scene(end_turn_button(root)).id(),
     ];
+    for control in &controls.skills {
+        let button = commands
+            .spawn_scene(skill_button(root, &control.name, control.chosen))
+            .insert(SkillButton {
+                skill: control.skill,
+            })
+            .id();
+        if !control.affordable && !control.chosen {
+            commands.entity(button).insert(InteractionDisabled);
+        }
+        buttons.push(button);
+    }
+    buttons.push(commands.spawn_scene(end_turn_button(root)).id());
     if controls.disabled {
         for button in buttons {
             commands.entity(button).insert(InteractionDisabled);
@@ -160,6 +209,20 @@ fn move_button(parent: Entity, in_move_mode: bool) -> impl Scene {
     }
 }
 
+/// Highlighted while its attack mode is chosen.
+fn skill_button(parent: Entity, name: &str, chosen: bool) -> impl Scene {
+    let variant = ButtonVariant::selected(chosen);
+    bsn! {
+        ChildOf(parent)
+        @FeathersButton {
+            @caption: bsn! { Text(name) ThemedText },
+            @variant: variant,
+        }
+        AccessibleLabel(name)
+        on(toggle_attack_mode)
+    }
+}
+
 fn end_turn_button(parent: Entity) -> impl Scene {
     bsn! {
         ChildOf(parent)
@@ -190,6 +253,39 @@ fn toggle_move_mode(
     }
 }
 
+/// Enters the attack mode of the activated [SkillButton]'s skill during the turn of a unit the player
+/// controls, if it can afford the skill, or leaves it again.
+fn toggle_attack_mode(
+    activate: On<Activate>,
+    buttons: Query<&SkillButton>,
+    battle: Res<Battle>,
+    skills: Res<SkillManifest>,
+    action: Res<State<SelectedUnitAction>>,
+    mut next_action: ResMut<NextState<SelectedUnitAction>>,
+    moving: UnitsMoving,
+) {
+    let Ok(button) = buttons.get(activate.entity) else {
+        return;
+    };
+    if moving.any() {
+        return;
+    }
+    let chosen = SelectedUnitAction::Attack(button.skill);
+    if *action.get() == chosen {
+        next_action.set(SelectedUnitAction::None);
+        return;
+    }
+    let affordable = players_turn(&battle).is_some_and(|turn| {
+        skills
+            .definitions
+            .get(button.skill)
+            .is_some_and(|skill| u32::from(skill.ap_cost) <= turn.action_points)
+    });
+    if affordable {
+        next_action.set(chosen);
+    }
+}
+
 /// Ends the active unit's turn, if the player controls it and no unit is moving.
 fn end_turn(
     _activate: On<Activate>,
@@ -207,9 +303,12 @@ fn end_turn(
 
 #[cfg(test)]
 mod tests {
-    use super::{end_turn, toggle_move_mode, update_active_unit_highlight};
+    use super::{
+        SkillButton, end_turn, toggle_attack_mode, toggle_move_mode, update_active_unit_highlight,
+    };
     use crate::battle::BattleSystems;
-    use crate::battle::test_support::{battle_app, turns_app};
+    use crate::battle::UseSkillCommand;
+    use crate::battle::test_support::{MELEE_ATTACK, battle_app, enemy_positions, turns_app};
     use crate::battle::unit_actions::SelectedUnitAction;
     use crate::map::ActiveUnitHighlights;
     use bevy::prelude::*;
@@ -286,6 +385,71 @@ mod tests {
     fn move_mode_cannot_be_entered_while_placing() {
         let mut app = battle_app();
         let button = app.world_mut().spawn_empty().observe(toggle_move_mode).id();
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+
+        assert_eq!(SelectedUnitAction::None, action(&app));
+    }
+
+    fn skill_button(app: &mut App) -> Entity {
+        app.world_mut()
+            .spawn(SkillButton {
+                skill: MELEE_ATTACK,
+            })
+            .observe(toggle_attack_mode)
+            .id()
+    }
+
+    #[test]
+    fn pressing_a_skill_enters_its_attack_mode_and_pressing_it_again_leaves_it() {
+        let mut app = turns_app();
+        let button = skill_button(&mut app);
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+        assert_eq!(SelectedUnitAction::Attack(MELEE_ATTACK), action(&app));
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+        assert_eq!(SelectedUnitAction::None, action(&app));
+    }
+
+    #[test]
+    fn pressing_a_skill_in_move_mode_switches_to_its_attack_mode() {
+        let mut app = turns_app();
+        let move_button = app.world_mut().spawn_empty().observe(toggle_move_mode).id();
+        let button = skill_button(&mut app);
+        app.world_mut().trigger(Activate {
+            entity: move_button,
+        });
+        app.update();
+
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+
+        assert_eq!(SelectedUnitAction::Attack(MELEE_ATTACK), action(&app));
+    }
+
+    #[test]
+    fn a_skill_the_active_unit_cannot_afford_cannot_be_chosen() {
+        let mut app = turns_app();
+        let unit = app.world().resource::<Battle>().active_turn().unwrap().unit;
+        let enemies = enemy_positions(&app);
+        // Two attacks of 2 AP spend all 4. Each kills a slime of the test, so two are needed.
+        assert!(enemies.len() >= 2, "the test battle has too few enemies");
+        for target in &enemies[..2] {
+            app.world_mut().write_message(UseSkillCommand {
+                unit,
+                skill: MELEE_ATTACK,
+                target: *target,
+            });
+            app.update();
+        }
+        let battle = app.world().resource::<Battle>();
+        let turn = battle.active_turn().unwrap();
+        assert_eq!((unit, 0), (turn.unit, turn.action_points));
+        let button = skill_button(&mut app);
 
         app.world_mut().trigger(Activate { entity: button });
         app.update();

@@ -4,8 +4,10 @@ use crate::battle::{BattleSystems, TurnEnded};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use simulation::{Id, Skill};
 
 /// What the player is about to do with the active unit, chosen with the buttons next to "End turn".
+/// Only one action is chosen at a time.
 ///
 /// - A right-click goes back to [SelectedUnitAction::None], unless the mouse was dragged while the button
 ///   was held, so dragging still turns the camera.
@@ -34,6 +36,22 @@ pub(super) enum SelectedUnitAction {
     None,
     /// The reachable tiles are highlighted, and clicking one moves the active unit there.
     Move,
+    /// The tiles in the skill's range are highlighted, and clicking a valid target uses the skill on it.
+    Attack(Id<Skill>),
+}
+
+/// Whether an attack is chosen, whichever skill it uses: [SelectedUnitAction::Attack].
+///
+/// Switching from one skill to another stays in attack mode.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct AttackMode;
+
+impl ComputedStates for AttackMode {
+    type SourceStates = SelectedUnitAction;
+
+    fn compute(action: SelectedUnitAction) -> Option<Self> {
+        matches!(action, SelectedUnitAction::Attack(_)).then_some(Self)
+    }
 }
 
 /// The farthest the mouse may move while the right button is held for the release to still count as a

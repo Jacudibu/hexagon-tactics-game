@@ -8,6 +8,7 @@
             base_attack: 1,
             skills: ["Melee Attack"],
             sprite: "sprites/slime.png",
+            dead_sprite: "sprites/slime_dead.png",
         ),
     ]
 )

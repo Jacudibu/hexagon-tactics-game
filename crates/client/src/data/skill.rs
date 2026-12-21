@@ -15,6 +15,9 @@ pub struct RawSkill {
     ap_cost: u8,
     min_range: u8,
     max_range: u8,
+    can_target_enemies: bool,
+    can_target_allies: bool,
+    can_target_self: bool,
 }
 
 #[derive(Debug, Asset, TypePath, Serialize, Deserialize, PartialEq)]
@@ -45,6 +48,9 @@ impl Manifest for SkillManifest {
                     ap_cost: raw.ap_cost,
                     min_range: raw.min_range,
                     max_range: raw.max_range,
+                    can_target_enemies: raw.can_target_enemies,
+                    can_target_allies: raw.can_target_allies,
+                    can_target_self: raw.can_target_self,
                 };
                 (id, definition)
             })

@@ -1,3 +1,5 @@
+mod attack_action;
+mod damage_numbers;
 mod move_action;
 mod move_animation;
 mod placement_ui;
@@ -11,19 +13,23 @@ mod unit_sprites;
 mod unit_stat_popups;
 
 use crate::AppState;
+use crate::battle::attack_action::AttackActionPlugin;
+use crate::battle::damage_numbers::DamageNumbersPlugin;
 use crate::battle::move_action::MoveActionPlugin;
 use crate::battle::move_animation::MoveAnimationPlugin;
 use crate::battle::placement_ui::PlacementUiPlugin;
 use crate::battle::turn_order_bar::TurnOrderBarPlugin;
 use crate::battle::turn_ui::TurnUiPlugin;
-use crate::battle::unit_actions::{SelectedUnitAction, UnitActionsPlugin};
+use crate::battle::unit_actions::{AttackMode, SelectedUnitAction, UnitActionsPlugin};
 use crate::battle::unit_selection::UnitSelectionPlugin;
 use crate::battle::unit_sprites::UnitSpritesPlugin;
 use crate::battle::unit_stat_popups::UnitStatPopupsPlugin;
-use crate::data::MonsterManifest;
+use crate::data::{MonsterManifest, SkillManifest};
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
-use simulation::{Battle, BattlePhase, BattleUnitId, GameMap, Hex, Run, TeamOwner, Turn};
+use simulation::{
+    Battle, BattlePhase, BattleUnitId, GameMap, Hex, Id, Run, Skill, SkillHit, TeamOwner, Turn,
+};
 use std::path::PathBuf;
 
 /// A battle, from loading its map to placing the squad.
@@ -38,12 +44,16 @@ use std::path::PathBuf;
 ///    Units of a team owned by the AI end their turns right away, for now.
 /// 7. [MoveUnitCommand] moves the active unit and spends the action points it costs, answered by
 ///    [UnitMoved]. The player chooses where in move mode, see [SelectedUnitAction].
+/// 8. [UseSkillCommand] has the active unit use one of its skills on a tile, spending its AP cost,
+///    answered by [SkillUsed] with the damage dealt. The player chooses the skill and the target in the
+///    skill's attack mode, see [SelectedUnitAction].
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
 impl Plugin for BattlePlugin {
     fn build(&self, app: &mut App) {
         app.add_sub_state::<SelectedUnitAction>();
+        app.add_computed_state::<AttackMode>();
         app.add_plugins(BattleCommandsPlugin);
         app.add_plugins(UnitSpritesPlugin);
         app.add_plugins(UnitSelectionPlugin);
@@ -54,6 +64,8 @@ impl Plugin for BattlePlugin {
         app.add_plugins(UnitActionsPlugin);
         app.add_plugins(MoveActionPlugin);
         app.add_plugins(MoveAnimationPlugin);
+        app.add_plugins(AttackActionPlugin);
+        app.add_plugins(DamageNumbersPlugin);
     }
 }
 
@@ -83,6 +95,8 @@ impl Plugin for BattleCommandsPlugin {
         app.add_message::<TurnEnded>();
         app.add_message::<MoveUnitCommand>();
         app.add_message::<UnitMoved>();
+        app.add_message::<UseSkillCommand>();
+        app.add_message::<SkillUsed>();
 
         app.add_systems(
             Update,
@@ -96,6 +110,7 @@ impl Plugin for BattleCommandsPlugin {
                     start_turns_command_listener.run_if(on_message::<StartTurnsCommand>),
                     end_turn_command_listener.run_if(on_message::<EndTurnCommand>),
                     move_unit_command_listener.run_if(on_message::<MoveUnitCommand>),
+                    use_skill_command_listener.run_if(on_message::<UseSkillCommand>),
                 )
                     .chain()
                     .run_if(resource_exists::<Battle>)
@@ -226,6 +241,42 @@ pub struct UnitMoved {
         expect(dead_code, reason = "part of the result, nothing needs it yet")
     )]
     pub action_points: u32,
+}
+
+/// Send this [Message] to have `unit`, which must be the active unit, use its `skill` on the tile at
+/// `target`.
+#[derive(Message, Clone, Copy)]
+pub struct UseSkillCommand {
+    pub unit: BattleUnitId,
+    pub skill: Id<Skill>,
+    pub target: Hex,
+}
+
+/// Sent after a [UseSkillCommand] had `unit` use `skill` on the tile at `target`, spending
+/// `action_points`. `hits` tells the damage dealt to every unit hit and whether it died.
+#[derive(Message, Clone)]
+pub struct SkillUsed {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub unit: BattleUnitId,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub skill: Id<Skill>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub target: Hex,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "part of the result, nothing needs it yet")
+    )]
+    pub action_points: u32,
+    pub hits: Vec<SkillHit>,
 }
 
 fn start_battle_command_listener(
@@ -372,6 +423,36 @@ fn move_unit_command_listener(
     }
 }
 
+fn use_skill_command_listener(
+    mut messages: MessageReader<UseSkillCommand>,
+    mut battle: ResMut<Battle>,
+    skills: Res<SkillManifest>,
+    mut used: MessageWriter<SkillUsed>,
+) {
+    for command in messages.read() {
+        match battle.use_skill(
+            command.unit,
+            command.skill,
+            &skills.definitions,
+            command.target,
+        ) {
+            Ok(skill_use) => {
+                used.write(SkillUsed {
+                    unit: command.unit,
+                    skill: skill_use.skill,
+                    target: skill_use.target,
+                    action_points: skill_use.action_points,
+                    hits: skill_use.hits,
+                });
+            }
+            Err(error) => warn!(
+                "Could not use skill {:?} of unit {:?} on {:?}: {error}",
+                command.skill, command.unit, command.target
+            ),
+        }
+    }
+}
+
 /// For now, the AI only ends the turns of its units, through the same command as the player.
 fn end_ai_turns(battle: Res<Battle>, mut end_turn: MessageWriter<EndTurnCommand>) {
     let Some(turn) = battle.active_turn() else {
@@ -392,12 +473,14 @@ fn clean_up(mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::{
-        EndTurnCommand, MoveUnitCommand, PlaceUnitCommand, RemoveUnitCommand, StartBattleCommand,
-        StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved, UnitPlaced, UnitRemoved,
+        EndTurnCommand, MoveUnitCommand, PlaceUnitCommand, RemoveUnitCommand, SkillUsed,
+        StartBattleCommand, StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved,
+        UnitPlaced, UnitRemoved, UseSkillCommand,
     };
     use crate::AppState;
     use crate::battle::test_support::{
-        active_unit_owner, app, battle_app, first_squad_unit, load_map, map, place_squad, turns_app,
+        MELEE_ATTACK, active_unit_owner, app, battle_app, enemy_positions, first_squad_unit,
+        load_map, map, place_squad, turns_app,
     };
     use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
@@ -684,5 +767,57 @@ mod tests {
             app.world().resource::<Battle>().position(other)
         );
         assert!(app.world().resource::<Messages<UnitMoved>>().is_empty());
+    }
+
+    #[test]
+    fn use_skill_command_damages_the_target_and_reports_the_damage_and_death() {
+        let mut app = turns_app();
+        let battle = app.world().resource::<Battle>();
+        let unit = battle.active_turn().unwrap().unit;
+        let target = enemy_positions(&app)[0];
+        let enemy = battle.unit_at(target).unwrap();
+
+        app.world_mut().write_message(UseSkillCommand {
+            unit,
+            skill: MELEE_ATTACK,
+            target,
+        });
+        app.update();
+
+        let used = app.world().resource::<Messages<SkillUsed>>();
+        let used = used.iter_current_update_messages().next().unwrap();
+        assert_eq!(unit, used.unit);
+        assert_eq!(MELEE_ATTACK, used.skill);
+        assert_eq!(target, used.target);
+        assert_eq!(2, used.action_points);
+        assert_eq!(enemy, used.hits[0].unit);
+        // Base attack 1 + strength 3 of the test's knights, against the slimes' 1 health.
+        assert_eq!(4, used.hits[0].damage);
+        assert!(used.hits[0].died);
+        assert!(!app.world().resource::<Battle>().is_alive(enemy));
+    }
+
+    #[test]
+    fn use_skill_command_for_a_unit_that_is_not_active_changes_nothing() {
+        let mut app = turns_app();
+        let battle = app.world().resource::<Battle>();
+        let active = battle.active_turn().unwrap().unit;
+        let other = battle
+            .placed_units()
+            .map(|(unit, _)| unit)
+            .find(|unit| *unit != active && battle.unit(*unit).unwrap().team == TeamId::Player)
+            .unwrap();
+        let target = enemy_positions(&app)[0];
+
+        app.world_mut().write_message(UseSkillCommand {
+            unit: other,
+            skill: MELEE_ATTACK,
+            target,
+        });
+        app.update();
+
+        assert!(app.world().resource::<Messages<SkillUsed>>().is_empty());
+        let battle = app.world().resource::<Battle>();
+        assert!(battle.is_alive(battle.unit_at(target).unwrap()));
     }
 }

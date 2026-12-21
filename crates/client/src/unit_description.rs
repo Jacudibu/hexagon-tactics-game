@@ -154,6 +154,9 @@ mod tests {
                 ap_cost: 2,
                 min_range,
                 max_range,
+                can_target_enemies: true,
+                can_target_allies: false,
+                can_target_self: false,
             },
         )
     }

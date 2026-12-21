@@ -35,6 +35,7 @@ trait HighlightedTiles {
 }
 
 pub use active_unit_highlights::ActiveUnitHighlights;
+pub use attack_highlights::{AttackHighlights, AttackShade};
 pub use map_highlight_plugin::MapHighlightPlugin;
 pub use path_highlights::PathHighlights;
 pub use range_highlights::{RangeHighlights, RangeShade};

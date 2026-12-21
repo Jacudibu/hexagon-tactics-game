@@ -142,6 +142,14 @@ impl Timeline {
         Ok(self.active)
     }
 
+    /// Takes `unit` out of the turn order, as it died. If it was the active unit, the next unit's turn starts.
+    pub(super) fn remove(&mut self, unit: BattleUnitId, units: &[BattleUnit]) {
+        self.charges.retain(|charge| charge.unit != unit);
+        if self.active.is_some_and(|active| active.unit == unit) {
+            self.active = self.next_turn(units);
+        }
+    }
+
     /// The units whose turns come next, starting with the active unit, if every unit ended its turn
     /// with the action points it has now: the active unit with what it has left, everyone else with
     /// all of theirs. Fewer than `count` only if no unit can act anymore after them.
