@@ -66,8 +66,6 @@ Tile picking (`TilePickingSystems`) runs before all of them. `in_battle_phase(..
 - Tests are named after the behaviour they check.
 
 ## Bevy pitfalls we ran into
-- A `resource_changed` run condition panics when the resource is missing, even inside a set that checks `resource_exists`. Use `resource_exists_and_changed`.
-- UI text spawned later under a parent doesn't pick up the parent's font or colour. Give each text group its own `InheritableFont` and `InheritableThemeTextColor`.
 - Changing an image at runtime doesn't reach materials that already use it, until those materials are touched with `get_mut`.
 - When the pointer hits nothing, the click lands on the `Window` entity.
 - Sprite images get a one-texel transparent margin when they load, so the outline fits. This assumes no asset hot reload.
