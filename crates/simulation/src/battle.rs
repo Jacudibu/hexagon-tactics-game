@@ -416,8 +416,8 @@ pub struct ReachableTile {
 impl Battle {
     /// Where the active unit `id` would move to reach `to`, and what it would cost, without moving it.
     ///
-    /// The path is the shortest one. It passes through allies but never through enemies or corpses, and never ends
-    /// on a tile another unit stands on. Height differences up and down are limited by the unit's `jump`,
+    /// The path is the shortest one. It passes through allies and corpses but never through living enemies, and
+    /// never ends on a tile another unit stands on. Height differences up and down are limited by the unit's `jump`,
     /// and fluids deeper than [MAX_FLUID_DEPTH] cannot be entered. Steps beyond the movement left in the
     /// turn are bought automatically, see [MOVEMENT_COST].
     pub fn plan_move(
@@ -527,8 +527,8 @@ impl Battle {
             .active_turn_mut(id)
     }
 
-    /// What stands in the way of unit `id` when it moves: its allies can be passed, its enemies and corpses
-    /// cannot.
+    /// What stands in the way of unit `id` when it moves: its allies and corpses of either team can be passed,
+    /// its living enemies cannot.
     fn occupants_for(&self, id: BattleUnitId) -> Occupants {
         let Some(mover) = self.unit(id) else {
             return Occupants::new();
@@ -537,7 +537,7 @@ impl Battle {
             .filter(|(other, _)| *other != id)
             .filter_map(|(other, hex)| {
                 let other = self.unit(other)?;
-                let occupant = if !other.is_alive() || other.team.is_enemy_of(mover.team) {
+                let occupant = if other.is_alive() && other.team.is_enemy_of(mover.team) {
                     Occupant::Blocking
                 } else {
                     Occupant::Passable
@@ -2076,8 +2076,27 @@ mod tests {
         assert!(!battle.upcoming_turns(20).contains(&unit));
     }
 
+    /// Asserts that `unit` can walk over the corpse on the tile at (1, 0) to (2, 0), but cannot end its move
+    /// on the corpse.
+    fn assert_corpse_can_be_passed_but_not_ended_on(
+        map: &GameMap,
+        battle: &Battle,
+        unit: BattleUnitId,
+    ) {
+        let corpse = Hex::new(1, 0);
+        let unit_move = battle.plan_move(map, unit, Hex::new(2, 0)).unwrap();
+        assert!(unit_move.path.contains(&corpse));
+        assert_eq!(
+            Err(MoveError::Unreachable),
+            battle.plan_move(map, unit, corpse)
+        );
+        let reachable = battle.reachable_tiles(map, unit);
+        assert!(reachable.iter().all(|tile| tile.hex != corpse));
+        assert!(reachable.iter().any(|tile| tile.hex == Hex::new(2, 0)));
+    }
+
     #[test]
-    fn corpses_block_their_tile_for_movement() {
+    fn corpses_of_allies_can_be_passed_but_not_ended_on() {
         let mut map = map(Vec::new());
         let (mut battle, unit) = attack_battle(&mut map, &[(0, 0), (1, 0)], &[(0, 4)]);
         let ally = squad_ids(&battle)[1];
@@ -2093,15 +2112,34 @@ mod tests {
             .unwrap();
         assert!(!battle.is_alive(ally));
 
-        // Alive, the ally could be passed; dead, the way leads around it.
+        assert_corpse_can_be_passed_but_not_ended_on(&map, &battle, unit);
+    }
+
+    #[test]
+    fn corpses_of_enemies_can_be_passed_but_not_ended_on() {
+        let mut map = map(Vec::new());
+        let (mut battle, unit) = attack_battle(&mut map, &[(0, 0)], &[(1, 0)]);
+        let enemy = battle.unit_at(Hex::new(1, 0)).unwrap();
+        // A second enemy far away keeps the battle going.
+        add_enemy(&mut battle, Hex::new(0, 4));
+        // Alive, the enemy blocks the way.
         let unit_move = battle.plan_move(&map, unit, Hex::new(2, 0)).unwrap();
         assert!(!unit_move.path.contains(&Hex::new(1, 0)));
-        assert_eq!(
-            Err(MoveError::Unreachable),
-            battle.plan_move(&map, unit, Hex::new(1, 0))
-        );
-        let reachable = battle.reachable_tiles(&map, unit);
-        assert!(reachable.iter().all(|tile| tile.hex != Hex::new(1, 0)));
+
+        battle.units[enemy.0].unit.current_health = 1;
+        battle
+            .use_skill(
+                &map,
+                unit,
+                MELEE,
+                without_status_effects(&skills()),
+                Hex::new(1, 0),
+            )
+            .unwrap();
+        assert!(!battle.is_alive(enemy));
+        assert_eq!(None, battle.outcome());
+
+        assert_corpse_can_be_passed_but_not_ended_on(&map, &battle, unit);
     }
 
     /// Hits enemies in a circle of radius 1, with a falloff of 33.

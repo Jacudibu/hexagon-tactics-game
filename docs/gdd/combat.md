@@ -48,7 +48,7 @@
   - [x] Damage is rounded up, after the damage modifiers, and is always at least 1
   - [x] Corpses take no damage
   - [x] A unit at 0 health dies: it leaves the turn order and stays on its tile as a corpse
-  - [x] Corpses block their tile: no unit can move through one or end a move on it
+  - [x] Units of either team can move through corpses, but cannot end a move on one, as with allies
   - [x] Corpses show the unit's dead sprite, defined next to its living sprite in the class and monster data, and can still be hovered and selected
   - [x] Each skill of the active unit has a button next to "Move", disabled while the unit cannot afford the skill. Clicking one enters its attack mode; clicking it again or right-clicking leaves it. Only one of move mode and the attack modes is active at a time, and the unit stays in attack mode after attacking. Entering an attack mode selects the active unit again, as entering move mode does
   - [x] In attack mode, the tiles within the skill's range are highlighted in a light red; for a single target skill, the tiles with a valid target in a stronger red. Hovering a valid target tile that the unit can afford to use the skill on shows the tiles the skill would cover in the strongest red, also beyond its range. Clicking a valid target tile uses the skill on it
