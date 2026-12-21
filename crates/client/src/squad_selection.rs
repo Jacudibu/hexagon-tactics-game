@@ -6,11 +6,15 @@ use crate::squad_selection::squad_selection_ui::SquadSelectionUiPlugin;
 use bevy::prelude::*;
 use simulation::{Run, SeededRandom};
 
-/// Starting a run and picking its squad from the offered units.
+/// Starting a run and picking its squad from the offered units, and picking rewards between battles.
 ///
 /// 1. [StartRunCommand] starts a [Run] with a seed from the OS and opens [AppState::SquadSelection]
 /// 2. [PickUnitCommand] picks an offered unit, answered by [UnitPicked]
-/// 3. Once the squad is full, nothing more is offered and a [crate::battle::StartBattleCommand] can start the battle
+/// 3. Once the starting squad is complete, nothing more is offered and a [crate::battle::StartBattleCommand]
+///    can start the battle
+/// 4. After a won battle, the squad selection opens again with a reward offered, see
+///    [crate::battle::ContinueRunCommand]. [PickUnitCommand] picks one unit of it, or [SkipRewardCommand]
+///    declines it, answered by [RewardSkipped]. Then the next battle can start.
 pub struct SquadSelectionPlugin;
 impl Plugin for SquadSelectionPlugin {
     fn build(&self, app: &mut App) {
@@ -26,6 +30,8 @@ impl Plugin for SquadSelectionCommandsPlugin {
         app.add_message::<StartRunCommand>();
         app.add_message::<PickUnitCommand>();
         app.add_message::<UnitPicked>();
+        app.add_message::<SkipRewardCommand>();
+        app.add_message::<RewardSkipped>();
 
         app.add_systems(
             Update,
@@ -33,6 +39,9 @@ impl Plugin for SquadSelectionCommandsPlugin {
                 start_run_command_listener.run_if(on_message::<StartRunCommand>),
                 pick_unit_command_listener
                     .run_if(on_message::<PickUnitCommand>)
+                    .run_if(in_state(AppState::SquadSelection)),
+                skip_reward_command_listener
+                    .run_if(on_message::<SkipRewardCommand>)
                     .run_if(in_state(AppState::SquadSelection)),
             )
                 .in_set(SquadSelectionSystems::Commands),
@@ -59,6 +68,14 @@ pub struct PickUnitCommand {
 /// Sent after a [PickUnitCommand] added a unit to the squad.
 #[derive(Message, Clone, Copy)]
 pub struct UnitPicked;
+
+/// Send this [Message] to decline the reward offered after a won battle.
+#[derive(Message, Clone, Copy)]
+pub struct SkipRewardCommand;
+
+/// Sent after a [SkipRewardCommand] declined the reward. Nothing more is offered.
+#[derive(Message, Clone, Copy)]
+pub struct RewardSkipped;
 
 fn start_run_command_listener(
     mut commands: Commands,
@@ -96,17 +113,37 @@ fn pick_unit_command_listener(
     }
 }
 
+fn skip_reward_command_listener(
+    mut messages: MessageReader<SkipRewardCommand>,
+    mut run: ResMut<Run>,
+    mut skipped: MessageWriter<RewardSkipped>,
+) {
+    // Several commands in one frame still skip once.
+    messages.clear();
+
+    match run.skip_reward() {
+        Ok(()) => {
+            skipped.write(RewardSkipped);
+        }
+        Err(error) => warn!("Could not skip the reward: {error}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{PickUnitCommand, SquadSelectionCommandsPlugin, StartRunCommand, UnitPicked};
+    use super::{
+        PickUnitCommand, RewardSkipped, SkipRewardCommand, SquadSelectionCommandsPlugin,
+        StartRunCommand, UnitPicked,
+    };
     use crate::AppState;
+    use crate::battle::test_support::{self, win_and_continue};
     use crate::data::{UnitClassManifest, UnitRaceManifest, WeaponManifest};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use bevy::state::app::StatesPlugin;
     use simulation::{
-        BaseStats, Definitions, Id, OFFER_SIZE, Run, STARTING_SQUAD_SIZE, UnitClass, UnitRace,
-        Weapon,
+        BaseStats, Definitions, Id, OFFER_SIZE, Run, RunStage, STARTING_SQUAD_SIZE, UnitClass,
+        UnitRace, Weapon,
     };
 
     fn stats() -> BaseStats {
@@ -210,5 +247,56 @@ mod tests {
             STARTING_SQUAD_SIZE,
             app.world().resource::<Run>().squad().len()
         );
+    }
+
+    /// An app with the battle rules too, whose run has won a battle and is offered a reward.
+    fn rewarded_app() -> App {
+        let mut app = test_support::app(STARTING_SQUAD_SIZE);
+        app.add_plugins(SquadSelectionCommandsPlugin);
+        win_and_continue(&mut app);
+        assert_eq!(RunStage::Reward, app.world().resource::<Run>().stage());
+        app
+    }
+
+    #[test]
+    fn pick_unit_command_for_a_reward_adds_one_unit_and_offers_nothing_more() {
+        let mut app = rewarded_app();
+
+        app.world_mut().write_message(PickUnitCommand { index: 1 });
+        app.update();
+
+        let run = app.world().resource::<Run>();
+        assert_eq!(STARTING_SQUAD_SIZE + 1, run.squad().len());
+        assert_eq!(None, run.offer());
+        assert!(run.can_start_battle());
+        assert!(!app.world().resource::<Messages<UnitPicked>>().is_empty());
+    }
+
+    #[test]
+    fn skip_reward_command_adds_no_unit_and_offers_nothing_more() {
+        let mut app = rewarded_app();
+
+        app.world_mut().write_message(SkipRewardCommand);
+        app.update();
+
+        let run = app.world().resource::<Run>();
+        assert_eq!(STARTING_SQUAD_SIZE, run.squad().len());
+        assert_eq!(None, run.offer());
+        assert!(run.can_start_battle());
+        assert!(!app.world().resource::<Messages<RewardSkipped>>().is_empty());
+    }
+
+    #[test]
+    fn skip_reward_command_while_picking_the_starting_squad_changes_nothing() {
+        let mut app = app();
+        start_run(&mut app);
+
+        app.world_mut().write_message(SkipRewardCommand);
+        app.update();
+
+        let run = app.world().resource::<Run>();
+        assert_eq!(RunStage::StartingSquad, run.stage());
+        assert_eq!(OFFER_SIZE, run.offer().unwrap().len());
+        assert!(app.world().resource::<Messages<RewardSkipped>>().is_empty());
     }
 }

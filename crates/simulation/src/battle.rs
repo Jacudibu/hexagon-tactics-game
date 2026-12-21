@@ -689,6 +689,22 @@ impl Display for PlacementError {
 
 impl std::error::Error for PlacementError {}
 
+/// Shortcuts for tests outside the battle module, which need a battle in a certain state without playing it.
+#[cfg(test)]
+impl Battle {
+    pub(crate) fn unit_mut(&mut self, id: BattleUnitId) -> &mut BattleUnit {
+        &mut self.units[id.0]
+    }
+
+    pub(crate) fn apply_status_effect(&mut self, id: BattleUnitId, effect: ActiveStatusEffect) {
+        self.units[id.0].apply_status_effect(effect);
+    }
+
+    pub(crate) fn end(&mut self, outcome: BattleOutcome) {
+        self.outcome = Some(outcome);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

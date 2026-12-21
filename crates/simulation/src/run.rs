@@ -1,4 +1,7 @@
-use crate::{Random, SeededRandom, Unit, UnitDefinitions, UnitGenerationError, generate_unit};
+use crate::{
+    Battle, BattleOutcome, BattleStartError, Definitions, GameMap, Monster, Random, SeededRandom,
+    Unit, UnitDefinitions, UnitGenerationError, generate_unit,
+};
 use std::fmt::{Display, Formatter};
 
 /// How many units an offer holds.
@@ -9,6 +12,14 @@ pub const STARTING_SQUAD_SIZE: usize = 3;
 
 /// One Expedition, from assembling the squad onwards.
 ///
+/// 1. The starting squad is picked from offers, one unit at a time, see [Run::pick]
+/// 2. [Run::start_battle] starts a battle with the squad
+/// 3. After a victory, [Run::reward_victory] offers units again: the player picks one of them, which joins
+///    the squad, or skips the reward, see [Run::skip_reward]. Then the next battle can start.
+///
+/// A battle works on copies of the squad's units, so whatever happens to them in battle, the squad comes
+/// back to the run unchanged: fully healed, without status effects, and alive.
+///
 /// Every random decision of the run is drawn from its [SeededRandom],
 /// so a run started with the same seed plays out the same way.
 #[derive(Debug)]
@@ -17,8 +28,29 @@ pub struct Run {
     seed: u64,
     random: SeededRandom,
     squad: Vec<Unit>,
-    /// The units the player can currently pick from. `None` once the squad is full.
-    offer: Option<Vec<Unit>>,
+    stage: Stage,
+}
+
+/// Where a [Run] stands, with what is offered there.
+#[derive(Debug, Clone, PartialEq)]
+enum Stage {
+    StartingSquad { offer: Vec<Unit> },
+    ReadyForBattle,
+    InBattle,
+    Reward { offer: Vec<Unit> },
+}
+
+/// Where a [Run] stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStage {
+    /// The starting squad is being picked, one unit at a time, until it holds [STARTING_SQUAD_SIZE] units.
+    StartingSquad,
+    /// The squad is ready for the next battle.
+    ReadyForBattle,
+    /// A battle started from the run is going on.
+    InBattle,
+    /// A battle was won: the player may pick one offered unit, or skip the reward.
+    Reward,
 }
 
 impl Run {
@@ -31,7 +63,7 @@ impl Run {
             seed,
             random,
             squad: Vec::new(),
-            offer: Some(offer),
+            stage: Stage::StartingSquad { offer },
         })
     }
 
@@ -50,38 +82,116 @@ impl Run {
         &self.squad
     }
 
-    /// The units the player can currently pick from, or `None` once the squad is full.
     #[must_use]
-    pub fn offer(&self) -> Option<&[Unit]> {
-        self.offer.as_deref()
+    pub fn stage(&self) -> RunStage {
+        match self.stage {
+            Stage::StartingSquad { .. } => RunStage::StartingSquad,
+            Stage::ReadyForBattle => RunStage::ReadyForBattle,
+            Stage::InBattle => RunStage::InBattle,
+            Stage::Reward { .. } => RunStage::Reward,
+        }
     }
 
+    /// The units the player can currently pick from, or `None` if nothing is offered.
     #[must_use]
-    pub fn is_squad_full(&self) -> bool {
+    pub fn offer(&self) -> Option<&[Unit]> {
+        match &self.stage {
+            Stage::StartingSquad { offer } | Stage::Reward { offer } => Some(offer),
+            Stage::ReadyForBattle | Stage::InBattle => None,
+        }
+    }
+
+    /// Whether the starting squad has been picked. The squad may grow beyond it through rewards.
+    #[must_use]
+    pub fn is_starting_squad_complete(&self) -> bool {
         self.squad.len() >= STARTING_SQUAD_SIZE
     }
 
-    /// Adds the offered unit at `index` to the squad and replaces the offer with new units,
-    /// or removes it once the squad is full. A pick cannot be undone.
+    /// Whether the next battle can start: the starting squad is complete, and no reward is waiting.
+    #[must_use]
+    pub fn can_start_battle(&self) -> bool {
+        self.stage == Stage::ReadyForBattle
+    }
+
+    /// Adds the offered unit at `index` to the squad. A pick cannot be undone.
+    ///
+    /// While the starting squad is picked, the offer is replaced by new units until the squad holds
+    /// [STARTING_SQUAD_SIZE] units. A reward is a single pick: nothing more is offered after it.
     ///
     /// Nothing changes if the pick fails.
     pub fn pick(&mut self, index: usize, definitions: UnitDefinitions) -> Result<(), PickError> {
-        let Some(offer) = &self.offer else {
-            return Err(PickError::NoOffer);
-        };
-        if index >= offer.len() {
+        let offer_len = self.offer().ok_or(PickError::NoOffer)?.len();
+        if index >= offer_len {
             return Err(PickError::NotOffered { index });
         }
 
-        let squad_full_after_pick = self.squad.len() + 1 >= STARTING_SQUAD_SIZE;
-        let next_offer = if squad_full_after_pick {
-            None
-        } else {
-            Some(generate_offer(&mut self.random, definitions).map_err(PickError::Generation)?)
+        let next_stage = match self.stage {
+            Stage::StartingSquad { .. } if self.squad.len() + 1 < STARTING_SQUAD_SIZE => {
+                Stage::StartingSquad {
+                    offer: generate_offer(&mut self.random, definitions)
+                        .map_err(PickError::Generation)?,
+                }
+            }
+            _ => Stage::ReadyForBattle,
         };
 
-        let mut offer = std::mem::replace(&mut self.offer, next_offer).unwrap_or_default();
-        self.squad.push(offer.swap_remove(index));
+        let stage = std::mem::replace(&mut self.stage, next_stage);
+        if let Stage::StartingSquad { mut offer } | Stage::Reward { mut offer } = stage {
+            self.squad.push(offer.swap_remove(index));
+        }
+        Ok(())
+    }
+
+    /// Declines the reward offered after a victory: the squad stays as it is and nothing more is offered.
+    ///
+    /// Nothing changes if no reward is offered.
+    pub fn skip_reward(&mut self) -> Result<(), SkipRewardError> {
+        if self.stage() != RunStage::Reward {
+            return Err(SkipRewardError);
+        }
+        self.stage = Stage::ReadyForBattle;
+        Ok(())
+    }
+
+    /// Starts the next battle on `map` with the squad, drawing the spawn position set and the enemies
+    /// from the run's randomness, see [Battle::start]. Every squad unit takes part, at full health and
+    /// without status effects, units that died in an earlier battle included.
+    ///
+    /// Nothing changes if the battle cannot start, except that the run's randomness may have moved on.
+    pub fn start_battle(
+        &mut self,
+        map: &GameMap,
+        monsters: &Definitions<Monster>,
+    ) -> Result<Battle, StartBattleError> {
+        if !self.can_start_battle() {
+            return Err(StartBattleError::NotReady);
+        }
+
+        let battle = Battle::start(map, &self.squad, monsters, &mut self.random)
+            .map_err(StartBattleError::Battle)?;
+        self.stage = Stage::InBattle;
+        Ok(battle)
+    }
+
+    /// Ends the battle the run started in victory, and offers [OFFER_SIZE] new random units as a reward,
+    /// see [Run::pick] and [Run::skip_reward].
+    ///
+    /// Nothing changes if the run is not in a battle or `battle` was not won.
+    pub fn reward_victory(
+        &mut self,
+        battle: &Battle,
+        definitions: UnitDefinitions,
+    ) -> Result<(), RewardError> {
+        if self.stage != Stage::InBattle {
+            return Err(RewardError::NotInBattle);
+        }
+        if battle.outcome() != Some(BattleOutcome::Victory) {
+            return Err(RewardError::NotWon);
+        }
+
+        let offer =
+            generate_offer(&mut self.random, definitions).map_err(RewardError::Generation)?;
+        self.stage = Stage::Reward { offer };
         Ok(())
     }
 }
@@ -89,7 +199,7 @@ impl Run {
 /// Why a unit could not be picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickError {
-    /// The squad is full, so nothing is offered.
+    /// Nothing is offered.
     NoOffer,
     /// The offer has no unit at this index.
     NotOffered { index: usize },
@@ -109,6 +219,61 @@ impl Display for PickError {
 
 impl std::error::Error for PickError {}
 
+/// Why a reward could not be skipped: none is offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkipRewardError;
+
+impl Display for SkipRewardError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no reward is offered")
+    }
+}
+
+impl std::error::Error for SkipRewardError {}
+
+/// Why the run could not start a battle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartBattleError {
+    /// The starting squad is not complete, a reward is waiting, or a battle is going on already.
+    NotReady,
+    /// The battle itself could not start.
+    Battle(BattleStartError),
+}
+
+impl Display for StartBattleError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotReady => write!(f, "the squad is not ready for a battle"),
+            Self::Battle(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for StartBattleError {}
+
+/// Why a victory could not be rewarded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RewardError {
+    /// The run has not started a battle, or has rewarded it already.
+    NotInBattle,
+    /// The battle is still going on, or was lost.
+    NotWon,
+    /// The offer could not be generated.
+    Generation(UnitGenerationError),
+}
+
+impl Display for RewardError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotInBattle => write!(f, "the run is not in a battle"),
+            Self::NotWon => write!(f, "the battle was not won"),
+            Self::Generation(error) => write!(f, "the offer could not be generated: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for RewardError {}
+
 /// Generates [OFFER_SIZE] random units.
 ///
 /// Units are independent of each other, so an offer may contain the same class and race twice,
@@ -124,9 +289,17 @@ fn generate_offer(
 
 #[cfg(test)]
 mod tests {
-    use super::{OFFER_SIZE, PickError, Run, STARTING_SQUAD_SIZE, generate_offer};
+    use super::{
+        OFFER_SIZE, PickError, RewardError, Run, RunStage, STARTING_SQUAD_SIZE, SkipRewardError,
+        StartBattleError, generate_offer,
+    };
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
+    use crate::{
+        ActiveStatusEffect, BaseStats, Battle, BattleOutcome, BattleUnitId, Definitions,
+        ENEMY_MONSTER, GameMap, Hex, HexagonalMap, Id, Modifiers, Monster, SpawnTiles,
+        StatusEffect, TeamId, TileData,
+    };
     use pretty_assertions::assert_eq;
 
     fn start(seed: u64, definitions: &TestDefinitions) -> Run {
@@ -205,7 +378,9 @@ mod tests {
             run.pick(0, definitions.as_unit_definitions()).unwrap();
         }
 
-        assert!(run.is_squad_full());
+        assert!(run.is_starting_squad_complete());
+        assert!(run.can_start_battle());
+        assert_eq!(RunStage::ReadyForBattle, run.stage());
         assert_eq!(STARTING_SQUAD_SIZE, run.squad().len());
         assert_eq!(None, run.offer());
     }
@@ -246,5 +421,305 @@ mod tests {
 
         assert_eq!(offer[0], offer[1]);
         assert_eq!(offer[1], offer[2]);
+    }
+
+    /// A run whose starting squad has been picked.
+    fn ready_run(seed: u64, definitions: &TestDefinitions) -> Run {
+        let mut run = start(seed, definitions);
+        for _ in 0..STARTING_SQUAD_SIZE {
+            run.pick(0, definitions.as_unit_definitions()).unwrap();
+        }
+        run
+    }
+
+    fn row(y: i32, xs: std::ops::RangeInclusive<i32>) -> Vec<Hex> {
+        xs.map(|x| Hex::new(x, y)).collect()
+    }
+
+    /// A flat map with two sets of spawn positions, each with room for six squad units and the most enemies.
+    fn map() -> GameMap {
+        GameMap {
+            radius: 4,
+            tiles: HexagonalMap::new(Hex::ZERO, 4, |_| TileData {
+                height: 1,
+                surface: Id::from_name("Grass"),
+                fluid: None,
+            }),
+            spawn_positions: vec![
+                SpawnTiles::new(row(2, -2..=3), row(-2, 0..=4)).unwrap(),
+                SpawnTiles::new(row(-1, -3..=2), row(1, -4..=0)).unwrap(),
+            ],
+        }
+    }
+
+    fn monsters() -> Definitions<Monster> {
+        Definitions::from_iter([(
+            ENEMY_MONSTER,
+            Monster {
+                name: "Slime".to_string(),
+                description: String::new(),
+                base_stats: BaseStats {
+                    health: 1,
+                    mana: 1,
+                    movement: 1,
+                    jump: 1,
+                    strength: 1,
+                    speed: 1,
+                },
+                base_attack: 1,
+                skills: Vec::new(),
+            },
+        )])
+    }
+
+    /// Starts the run's next battle and wins it right away.
+    fn win_battle(run: &mut Run, map: &GameMap) -> Battle {
+        let mut battle = run.start_battle(map, &monsters()).unwrap();
+        battle.end(BattleOutcome::Victory);
+        battle
+    }
+
+    /// A run that has won a battle and is offered a reward.
+    fn rewarded_run(seed: u64, definitions: &TestDefinitions) -> Run {
+        let mut run = ready_run(seed, definitions);
+        let battle = win_battle(&mut run, &map());
+        run.reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+        run
+    }
+
+    fn squad_ids(battle: &Battle) -> Vec<BattleUnitId> {
+        battle
+            .units()
+            .filter(|(_, unit)| unit.team == TeamId::Player)
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn status_effect() -> ActiveStatusEffect {
+        let definition = StatusEffect {
+            name: "Aim".to_string(),
+            description: String::new(),
+            modifiers: Modifiers::default(),
+            charges: 1,
+            consumed_by: Vec::new(),
+            broken_by: Vec::new(),
+        };
+        ActiveStatusEffect::new(Id::from_name("Aim"), &definition, None)
+    }
+
+    #[test]
+    fn a_battle_cannot_start_before_the_starting_squad_is_complete() {
+        let definitions = TestDefinitions::varied();
+        let mut run = start(5, &definitions);
+        run.pick(0, definitions.as_unit_definitions()).unwrap();
+
+        let result = run.start_battle(&map(), &monsters());
+
+        assert_eq!(Some(StartBattleError::NotReady), result.err());
+        assert_eq!(RunStage::StartingSquad, run.stage());
+    }
+
+    #[test]
+    fn starting_a_battle_puts_the_whole_squad_in_it() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+
+        let battle = run.start_battle(&map(), &monsters()).unwrap();
+
+        let units: Vec<_> = battle
+            .unplaced_squad_units()
+            .map(|(_, unit)| unit.unit.clone())
+            .collect();
+        assert_eq!(run.squad(), units);
+        assert_eq!(RunStage::InBattle, run.stage());
+    }
+
+    #[test]
+    fn after_a_victory_the_run_offers_new_units() {
+        let definitions = TestDefinitions::varied();
+
+        let run = rewarded_run(5, &definitions);
+
+        assert_eq!(RunStage::Reward, run.stage());
+        assert_eq!(OFFER_SIZE, run.offer().unwrap().len());
+        assert!(!run.can_start_battle());
+    }
+
+    #[test]
+    fn a_battle_that_is_not_won_is_not_rewarded() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let mut battle = run.start_battle(&map(), &monsters()).unwrap();
+
+        let ongoing = run.reward_victory(&battle, definitions.as_unit_definitions());
+        battle.end(BattleOutcome::Defeat);
+        let lost = run.reward_victory(&battle, definitions.as_unit_definitions());
+
+        assert_eq!(Err(RewardError::NotWon), ongoing);
+        assert_eq!(Err(RewardError::NotWon), lost);
+        assert_eq!(RunStage::InBattle, run.stage());
+        assert_eq!(None, run.offer());
+    }
+
+    #[test]
+    fn a_victory_is_rewarded_once() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let battle = win_battle(&mut run, &map());
+        run.reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+        run.skip_reward().unwrap();
+
+        let result = run.reward_victory(&battle, definitions.as_unit_definitions());
+
+        assert_eq!(Err(RewardError::NotInBattle), result);
+        assert_eq!(None, run.offer());
+    }
+
+    #[test]
+    fn picking_a_reward_adds_exactly_one_unit_to_the_squad() {
+        let definitions = TestDefinitions::varied();
+        let mut run = rewarded_run(5, &definitions);
+        let squad = run.squad().to_vec();
+        let picked = run.offer().unwrap()[2].clone();
+
+        run.pick(2, definitions.as_unit_definitions()).unwrap();
+
+        let mut expected = squad;
+        expected.push(picked);
+        assert_eq!(expected, run.squad());
+        assert_eq!(None, run.offer());
+        assert!(run.can_start_battle());
+    }
+
+    #[test]
+    fn skipping_a_reward_adds_no_unit() {
+        let definitions = TestDefinitions::varied();
+        let mut run = rewarded_run(5, &definitions);
+        let squad = run.squad().to_vec();
+
+        run.skip_reward().unwrap();
+
+        assert_eq!(squad, run.squad());
+        assert_eq!(None, run.offer());
+        assert!(run.can_start_battle());
+    }
+
+    #[test]
+    fn only_a_reward_can_be_skipped() {
+        let definitions = TestDefinitions::varied();
+        let mut picking = start(5, &definitions);
+        let mut ready = ready_run(5, &definitions);
+
+        assert_eq!(Err(SkipRewardError), picking.skip_reward());
+        assert_eq!(Err(SkipRewardError), ready.skip_reward());
+        assert_eq!(RunStage::StartingSquad, picking.stage());
+        assert_eq!(RunStage::ReadyForBattle, ready.stage());
+    }
+
+    #[test]
+    fn the_squad_has_no_size_cap() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+
+        for _ in 0..3 {
+            let battle = win_battle(&mut run, &map);
+            run.reward_victory(&battle, definitions.as_unit_definitions())
+                .unwrap();
+            run.pick(0, definitions.as_unit_definitions()).unwrap();
+        }
+
+        assert_eq!(STARTING_SQUAD_SIZE + 3, run.squad().len());
+    }
+
+    #[test]
+    fn the_next_battle_cannot_start_while_a_reward_is_offered() {
+        let definitions = TestDefinitions::varied();
+        let mut run = rewarded_run(5, &definitions);
+
+        let result = run.start_battle(&map(), &monsters());
+
+        assert_eq!(Some(StartBattleError::NotReady), result.err());
+        assert_eq!(RunStage::Reward, run.stage());
+    }
+
+    #[test]
+    fn squad_units_are_fully_healed_and_lose_their_status_effects_between_battles() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+        let mut battle = run.start_battle(&map, &monsters()).unwrap();
+        for id in squad_ids(&battle) {
+            battle.unit_mut(id).unit.current_health = 1;
+            battle.apply_status_effect(id, status_effect());
+        }
+        battle.end(BattleOutcome::Victory);
+        run.reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+        run.skip_reward().unwrap();
+
+        let next = run.start_battle(&map, &monsters()).unwrap();
+
+        for (_, unit) in next.unplaced_squad_units() {
+            assert_eq!(unit.unit.stats.max_health, unit.unit.current_health);
+            assert!(unit.status_effects().is_empty());
+        }
+    }
+
+    #[test]
+    fn units_that_died_come_back_for_the_next_battle() {
+        let definitions = TestDefinitions::varied();
+        let mut run = ready_run(5, &definitions);
+        let map = map();
+        let mut battle = run.start_battle(&map, &monsters()).unwrap();
+        let fallen = squad_ids(&battle)[0];
+        battle.unit_mut(fallen).unit.current_health = 0;
+        battle.end(BattleOutcome::Victory);
+        run.reward_victory(&battle, definitions.as_unit_definitions())
+            .unwrap();
+        run.skip_reward().unwrap();
+
+        let next = run.start_battle(&map, &monsters()).unwrap();
+
+        assert_eq!(STARTING_SQUAD_SIZE, next.unplaced_squad_units().count());
+        assert!(next.unplaced_squad_units().all(|(_, unit)| unit.is_alive()));
+    }
+
+    #[test]
+    fn the_next_battle_gets_a_new_spawn_set_and_new_slimes_from_the_runs_random() {
+        let definitions = TestDefinitions::varied();
+        let mut run = rewarded_run(5, &definitions);
+        run.skip_reward().unwrap();
+        let map = map();
+        let mut expected_random = run.random_mut().clone();
+        let expected = Battle::start(&map, run.squad(), &monsters(), &mut expected_random).unwrap();
+
+        let next = run.start_battle(&map, &monsters()).unwrap();
+
+        assert_eq!(expected, next);
+        let slimes = next
+            .units()
+            .filter(|(_, unit)| unit.team == TeamId::Enemy)
+            .count();
+        assert!((1..=3).contains(&slimes));
+    }
+
+    #[test]
+    fn same_seed_produces_same_battles() {
+        let definitions = TestDefinitions::varied();
+        let map = map();
+        let battles = |seed| {
+            let mut run = ready_run(seed, &definitions);
+            let first = win_battle(&mut run, &map);
+            run.reward_victory(&first, definitions.as_unit_definitions())
+                .unwrap();
+            run.pick(1, definitions.as_unit_definitions()).unwrap();
+            let second = run.start_battle(&map, &monsters()).unwrap();
+            (first, second)
+        };
+
+        assert_eq!(battles(7), battles(7));
     }
 }

@@ -6,7 +6,7 @@ mod move_animation;
 mod placement_ui;
 mod status_effect_markers;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod turn_order_bar;
 mod turn_ui;
 mod unit_actions;
@@ -28,7 +28,7 @@ use crate::battle::unit_actions::{AttackMode, SelectedUnitAction, UnitActionsPlu
 use crate::battle::unit_selection::UnitSelectionPlugin;
 use crate::battle::unit_sprites::UnitSpritesPlugin;
 use crate::battle::unit_stat_popups::UnitStatPopupsPlugin;
-use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
+use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest, UnitDataManifests};
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{
@@ -60,7 +60,8 @@ use std::time::Duration;
 ///    [SkillUsed] of the deciding use reports the [BattleOutcome], and [BattleEnded] follows it. From then
 ///    on, the battle accepts no more commands, and a victory or defeat screen is shown.
 /// 10. After a defeat, [EndRunCommand] ends the [Run] and returns to the main menu, answered by [RunEnded].
-///     After a victory, there is no way on yet.
+///     After a victory, [ContinueRunCommand] has the [Run] offer a reward and opens the squad selection,
+///     answered by [RewardOffered]. From there, the next battle starts with a [StartBattleCommand] again.
 ///
 /// Throughout the battle, units can be hovered and selected to see their stats.
 pub struct BattlePlugin;
@@ -116,6 +117,8 @@ impl Plugin for BattleCommandsPlugin {
         app.add_message::<BattleEnded>();
         app.add_message::<EndRunCommand>();
         app.add_message::<RunEnded>();
+        app.add_message::<ContinueRunCommand>();
+        app.add_message::<RewardOffered>();
 
         app.add_systems(
             Update,
@@ -131,6 +134,7 @@ impl Plugin for BattleCommandsPlugin {
                     move_unit_command_listener.run_if(on_message::<MoveUnitCommand>),
                     use_skill_command_listener.run_if(on_message::<UseSkillCommand>),
                     end_run_command_listener.run_if(on_message::<EndRunCommand>),
+                    continue_run_command_listener.run_if(on_message::<ContinueRunCommand>),
                 )
                     .chain()
                     .run_if(resource_exists::<Battle>)
@@ -190,7 +194,8 @@ fn players_turn(battle: &Battle) -> Option<Turn> {
 /// The map every battle is fought on, for now.
 const TEST_MAP: [&str; 3] = ["assets", "maps", "test.map.ron"];
 
-/// Send this [Message] to start a battle with the [Run]'s squad, once the squad is full.
+/// Send this [Message] to start the [Run]'s next battle with its squad, once the starting squad is complete
+/// and no reward is waiting.
 #[derive(Message, Clone, Copy)]
 pub struct StartBattleCommand;
 
@@ -333,6 +338,14 @@ pub struct EndRunCommand;
 #[derive(Message, Clone, Copy)]
 pub struct RunEnded;
 
+/// Send this [Message] after a won battle to have the [Run] offer a reward and open the squad selection.
+#[derive(Message, Clone, Copy)]
+pub struct ContinueRunCommand;
+
+/// Sent after a [ContinueRunCommand] had the [Run] offer a reward. The game opens the squad selection.
+#[derive(Message, Clone, Copy)]
+pub struct RewardOffered;
+
 fn start_battle_command_listener(
     mut messages: MessageReader<StartBattleCommand>,
     run: Res<Run>,
@@ -342,8 +355,8 @@ fn start_battle_command_listener(
     // Several commands in one frame still start one battle.
     messages.clear();
 
-    if !run.is_squad_full() {
-        warn!("Could not start a battle: the squad is not full yet");
+    if !run.can_start_battle() {
+        warn!("Could not start a battle: the squad is not ready yet");
         return;
     }
 
@@ -367,8 +380,7 @@ fn start_battle(
     monsters: Res<MonsterManifest>,
     mut unload_map: MessageWriter<UnloadMapCommand>,
 ) {
-    let squad = run.squad().to_vec();
-    match Battle::start(&map, &squad, &monsters.definitions, run.random_mut()) {
+    match run.start_battle(&map, &monsters.definitions) {
         Ok(battle) => {
             commands.insert_resource(battle);
         }
@@ -547,6 +559,33 @@ fn end_run_command_listener(
     run_ended.write(RunEnded);
 }
 
+/// Rewards a won battle: the [Run] offers units, and the game opens the squad selection once the map is
+/// unloaded.
+fn continue_run_command_listener(
+    mut messages: MessageReader<ContinueRunCommand>,
+    battle: Res<Battle>,
+    run: Option<ResMut<Run>>,
+    units: UnitDataManifests,
+    mut unload_map: MessageWriter<UnloadMapCommand>,
+    mut offered: MessageWriter<RewardOffered>,
+) {
+    // Several commands in one frame still continue once.
+    messages.clear();
+
+    let Some(mut run) = run else {
+        warn!("Could not continue the run: it has ended");
+        return;
+    };
+
+    match run.reward_victory(&battle, units.unit_definitions()) {
+        Ok(()) => {
+            unload_map.write(UnloadMapCommand::UnloadAndOpenSquadSelection);
+            offered.write(RewardOffered);
+        }
+        Err(error) => warn!("Could not continue the run: {error}"),
+    }
+}
+
 /// How long the AI waits after an attack before its next command, so the player can follow.
 const AI_ATTACK_PAUSE: Duration = Duration::from_millis(500);
 
@@ -621,22 +660,24 @@ fn clean_up(mut commands: Commands, mut pause: ResMut<AiPause>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        AI_ATTACK_PAUSE, BattleEnded, EndRunCommand, EndTurnCommand, MoveUnitCommand,
-        PlaceUnitCommand, RemoveUnitCommand, RunEnded, SkillUsed, StartBattleCommand,
-        StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved, UnitPlaced, UnitRemoved,
-        UseSkillCommand, players_turn,
+        AI_ATTACK_PAUSE, BattleEnded, ContinueRunCommand, EndRunCommand, EndTurnCommand,
+        MoveUnitCommand, PlaceUnitCommand, RemoveUnitCommand, RewardOffered, RunEnded, SkillUsed,
+        StartBattleCommand, StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved,
+        UnitPlaced, UnitRemoved, UseSkillCommand, players_turn,
     };
     use crate::AppState;
     use crate::battle::test_support::{
         AI_APP_FRAME, MELEE_ATTACK, active_unit_owner, ai_app, app, battle_app, enemy_positions,
-        first_squad_unit, load_map, lose_battle, map, place_squad, turns_app, win_battle,
+        first_squad_unit, load_map, lose_battle, map, place_squad, roomy_map, turns_app,
+        win_and_continue, win_battle,
     };
+    use crate::data::{UnitClassManifest, UnitRaceManifest, WeaponManifest};
     use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use simulation::{
         Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex, MOVEMENT_COST, Run,
-        STARTING_SQUAD_SIZE, TeamId, TeamOwner,
+        RunStage, STARTING_SQUAD_SIZE, TeamId, TeamOwner, UnitDefinitions,
     };
     use std::path::PathBuf;
 
@@ -1177,6 +1218,59 @@ mod tests {
             app.world()
                 .resource::<Messages<UnloadMapCommand>>()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn continue_run_command_during_or_after_a_lost_battle_changes_nothing() {
+        let mut app = turns_app();
+        app.world_mut().write_message(ContinueRunCommand);
+        app.update();
+        assert_eq!(RunStage::InBattle, app.world().resource::<Run>().stage());
+
+        lose_battle(&mut app);
+        app.world_mut().write_message(ContinueRunCommand);
+        app.update();
+
+        assert_eq!(RunStage::InBattle, app.world().resource::<Run>().stage());
+        assert!(app.world().resource::<Messages<RewardOffered>>().is_empty());
+        assert!(
+            app.world()
+                .resource::<Messages<UnloadMapCommand>>()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn after_a_won_battle_and_a_picked_reward_the_next_battle_starts_with_the_bigger_squad() {
+        let mut app = app(STARTING_SQUAD_SIZE);
+        win_and_continue(&mut app);
+        assert!(app.world().get_resource::<Battle>().is_none());
+        app.world_mut()
+            .resource_scope(|world, mut run: Mut<Run>| {
+                let definitions = UnitDefinitions {
+                    classes: &world.resource::<UnitClassManifest>().definitions,
+                    races: &world.resource::<UnitRaceManifest>().definitions,
+                    weapons: &world.resource::<WeaponManifest>().definitions,
+                };
+                run.pick(0, definitions)
+            })
+            .unwrap();
+
+        app.world_mut().write_message(StartBattleCommand);
+        app.update();
+        load_map(&mut app, roomy_map());
+
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(BattlePhase::Placement, battle.phase());
+        assert_eq!(
+            STARTING_SQUAD_SIZE + 1,
+            battle.unplaced_squad_units().count()
+        );
+        assert!(
+            battle
+                .unplaced_squad_units()
+                .all(|(_, unit)| unit.unit.current_health == unit.unit.stats.max_health)
         );
     }
 }

@@ -4,9 +4,13 @@ use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
 use crate::battle::unit_actions::{AttackMode, SelectedUnitAction};
 use crate::battle::{
-    EndTurnCommand, PlaceUnitCommand, StartBattleCommand, StartTurnsCommand, UseSkillCommand,
+    ContinueRunCommand, EndTurnCommand, PlaceUnitCommand, StartBattleCommand, StartTurnsCommand,
+    UseSkillCommand,
 };
-use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
+use crate::data::{
+    MonsterManifest, SkillManifest, StatusEffectManifest, UnitClassManifest, UnitRaceManifest,
+    WeaponManifest,
+};
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
@@ -133,8 +137,8 @@ fn skills() -> Definitions<Skill> {
     ])
 }
 
-/// A run whose squad holds `size` units.
-fn run(size: usize) -> Run {
+/// Knights of the hooman race with a sword, the only units the [run] and its rewards offer.
+fn unit_manifests() -> (UnitClassManifest, UnitRaceManifest, WeaponManifest) {
     let classes = Definitions::from_iter([(
         Id::from_name("Knight"),
         UnitClass {
@@ -164,10 +168,25 @@ fn run(size: usize) -> Run {
             basic_attack: MELEE_ATTACK,
         },
     )]);
+    (
+        UnitClassManifest {
+            definitions: classes,
+            visuals: Default::default(),
+        },
+        UnitRaceManifest { definitions: races },
+        WeaponManifest {
+            definitions: weapons,
+        },
+    )
+}
+
+/// A run whose squad holds `size` units of the [unit_manifests].
+fn run(size: usize, manifests: &(UnitClassManifest, UnitRaceManifest, WeaponManifest)) -> Run {
+    let (classes, races, weapons) = manifests;
     let definitions = UnitDefinitions {
-        classes: &classes,
-        races: &races,
-        weapons: &weapons,
+        classes: &classes.definitions,
+        races: &races.definitions,
+        weapons: &weapons.definitions,
     };
 
     let mut run = Run::start(1, definitions).unwrap();
@@ -195,7 +214,7 @@ fn roomy_spawn_tiles() -> SpawnTiles {
 }
 
 /// An app running only the battle rules, without the screen, in the squad selection.
-pub(super) fn app(squad_size: usize) -> App {
+pub(crate) fn app(squad_size: usize) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin));
     app.insert_state(AppState::SquadSelection);
@@ -204,7 +223,12 @@ pub(super) fn app(squad_size: usize) -> App {
     app.init_state::<MapState>();
     app.add_message::<LoadMapCommand>();
     app.add_message::<UnloadMapCommand>();
-    app.insert_resource(run(squad_size));
+    let manifests = unit_manifests();
+    app.insert_resource(run(squad_size, &manifests));
+    let (classes, races, weapons) = manifests;
+    app.insert_resource(classes);
+    app.insert_resource(races);
+    app.insert_resource(weapons);
     app.insert_resource(MonsterManifest {
         definitions: monsters(Vec::new()),
         visuals: Default::default(),
@@ -228,12 +252,46 @@ pub(super) fn load_map(app: &mut App, map: GameMap) {
     app.update();
 }
 
+/// What the map plugin does after [UnloadMapCommand::UnloadAndOpenSquadSelection]: the map is removed,
+/// and the squad selection opens.
+fn unload_map_and_open_squad_selection(app: &mut App) {
+    app.world_mut().remove_resource::<GameMap>();
+    app.world_mut()
+        .resource_mut::<NextState<MapState>>()
+        .set(MapState::Unloaded);
+    app.update();
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::SquadSelection);
+    app.update();
+}
+
+/// From the squad selection of an [app] with a complete squad: starts a battle, wins it, and continues the
+/// run, so the reward is offered in the squad selection.
+pub(crate) fn win_and_continue(app: &mut App) {
+    app.world_mut().write_message(StartBattleCommand);
+    app.update();
+    load_map(app, roomy_map());
+    place_squad(app);
+    app.world_mut().write_message(StartTurnsCommand);
+    app.update();
+    win_battle(app);
+    app.world_mut().write_message(ContinueRunCommand);
+    app.update();
+    unload_map_and_open_squad_selection(app);
+}
+
+/// The map [battle_app] starts its battle on.
+pub(super) fn roomy_map() -> GameMap {
+    map(vec![roomy_spawn_tiles()])
+}
+
 /// An app in a started battle on a map with plenty of spawn positions.
 pub(super) fn battle_app() -> App {
     let mut app = app(STARTING_SQUAD_SIZE);
     app.world_mut().write_message(StartBattleCommand);
     app.update();
-    load_map(&mut app, map(vec![roomy_spawn_tiles()]));
+    load_map(&mut app, roomy_map());
     app
 }
 
@@ -298,7 +356,7 @@ pub(super) fn ai_app() -> App {
         .definitions = monsters(vec![MELEE_ATTACK]);
     app.world_mut().write_message(StartBattleCommand);
     app.update();
-    load_map(&mut app, map(vec![roomy_spawn_tiles()]));
+    load_map(&mut app, roomy_map());
     place_squad(&mut app);
     app.world_mut().write_message(StartTurnsCommand);
     app.update();

@@ -10,7 +10,8 @@ Everything here is an idea unless listed under Decided.
 
 ## Decided
 - [ ] A single squad
-- [ ] Every unit in the squad takes part in battle, so squad size is capped (limit TBD)
+- [ ] Every unit in the squad takes part in battle, so squad size will be capped (limit TBD)
+- [x] For now, the squad has no size cap: rewards can grow it beyond the starting squad
 - [ ] Enemies are chosen by the expedition map node, separately from the battle map
 - [x] Battle maps are handmade, with predetermined spawn positions for the player and for enemies, in one or more sets per map
 - [x] The player places their units on their spawn positions before the battle
@@ -20,15 +21,22 @@ Everything here is an idea unless listed under Decided.
   - The "Start battle" button shows once a squad unit is placed, and can be pressed once every squad unit is placed; pressing it ends the placement and starts the turns (see combat.md)
 - [x] The player can usually see the whole map, and the enemies and where they stand
 - [x] For now, every battle is fought on the test map against 1 to 3 slimes (random), placed on random enemy spawn positions
+- [x] Each battle draws a new set of spawn positions and new slimes from the run's random numbers
 - [x] A battle cannot start if the map has no set of spawn positions, or if the picked set has fewer player spawn positions than the squad has units or fewer enemy spawn positions than there are enemies; the error is logged and the game returns to the main menu
 - [ ] Enemies are a mix of units built like the player's and their own kinds
-- [ ] For the prototype: full heal between battles
+- [x] For the prototype: full heal between battles
+- [x] For now, every status effect ends with the battle
+- [x] For now, units that died in battle come back for the next battle
 - [x] A run starts by picking the squad from a random pool of units, one pick at a time
 - [x] Pool option A: each offer holds 3 units, and the offer is replaced by 3 new units after each pick
 - [x] An offered unit has a random class, a random race and a random name from its race's list; every class and race is equally likely
 - [x] Offers may repeat a class and race combination, and squad units may share names
 - [x] The starting squad holds 3 units; once it is full, nothing more is offered
 - [x] Each run has a seed, so the same seed produces the same offers
+- [x] After a won battle, the "Continue" button opens the squad selection screen with a reward: an offer of 3 random units, generated like the starting squad's offers
+  - The player picks one of them, which joins the squad, or presses "Skip"; either way, nothing more is offered
+  - The screen shows the offer and the current squad; "Start battle" is disabled until the reward was picked or skipped, and starts the next battle like the first
+  - Escape does nothing on this screen for now
 
 ## The loop
 1. Assemble a squad

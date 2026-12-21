@@ -53,6 +53,9 @@ pub enum UnloadMapCommand {
     /// Transitions [AppState] into the Main Menu after unloading.
     UnloadAndReturnToMainMenu,
 
+    /// Transitions [AppState] into the squad selection after unloading, to pick a reward after a battle.
+    UnloadAndOpenSquadSelection,
+
     /// Loads a new map after unloading.
     UnloadAndThenLoad { load_command: LoadMapCommand },
 }
@@ -384,6 +387,9 @@ fn on_map_unloaded(
     match &action.0 {
         UnloadMapCommand::_UnloadAndDoNothing => {}
         UnloadMapCommand::UnloadAndReturnToMainMenu => new_app_state.set(AppState::MainMenu),
+        UnloadMapCommand::UnloadAndOpenSquadSelection => {
+            new_app_state.set(AppState::SquadSelection);
+        }
         UnloadMapCommand::UnloadAndThenLoad { load_command } => {
             load_map_command.write(load_command.clone());
         }
