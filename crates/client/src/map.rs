@@ -13,7 +13,7 @@ pub use map_plugin::MapPlugin;
 pub const METERS_PER_TILE_HEIGHT_UNIT: f32 = 0.5;
 pub const MAX_HEIGHT: u8 = 30;
 /// Deeper fluids would block movement, so the map editor doesn't allow them for now.
-pub const MAX_FLUID_HEIGHT: u8 = 1;
+pub const MAX_FLUID_HEIGHT: u8 = simulation::MAX_FLUID_DEPTH;
 
 pub const HEX_LAYOUT: HexLayout = HexLayout {
     scale: Vec2::splat(1.0),
@@ -38,7 +38,10 @@ pub fn calculate_fluid_column_height(fluid_height: u8) -> f32 {
 }
 
 pub use map_change_requests::{TileChangeRequest, TileChangedEvent};
-pub use map_highlighting::{ActiveUnitHighlights, EnemySpawnHighlights, PlayerSpawnHighlights};
+pub use map_highlighting::{
+    ActiveUnitHighlights, EnemySpawnHighlights, PathHighlights, PlayerSpawnHighlights,
+    RangeHighlights, RangeShade,
+};
 pub use map_spawning::{LoadMapCommand, UnloadMapCommand};
 pub use map_tile_picking::CursorOnTile;
 pub use map_tile_picking::{OnTileClicked, TilePickingProxy, TilePickingSystems};

@@ -21,7 +21,10 @@ pub const ENEMY_SPAWN_COLOR: Color = Color::srgb(0.55, 0.0, 0.0);
 #[derive(Debug, Resource)]
 pub struct HighlightMaterials {
     pub cursor: Handle<StandardMaterial>,
+    /// The lightest of the [RangeShade](crate::map::RangeShade)s.
     pub range: Handle<StandardMaterial>,
+    pub range_medium: Handle<StandardMaterial>,
+    pub range_dark: Handle<StandardMaterial>,
     pub path_dot: Handle<StandardMaterial>,
     pub attack: Handle<StandardMaterial>,
     pub active_unit: Handle<StandardMaterial>,
@@ -168,7 +171,21 @@ pub fn load_materials(
             ..default()
         }),
         range: materials.add(StandardMaterial {
-            base_color: Color::Srgba(Srgba::new(0.0, 1.0, 0.0, 1.0)),
+            base_color: Color::Srgba(Srgba::new(0.75, 1.0, 0.75, 1.0)),
+            base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+        range_medium: materials.add(StandardMaterial {
+            base_color: Color::Srgba(Srgba::new(0.25, 0.65, 0.25, 1.0)),
+            base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+        range_dark: materials.add(StandardMaterial {
+            base_color: Color::Srgba(Srgba::new(0.0, 0.3, 0.0, 1.0)),
             base_color_texture: Some(asset_server.load("textures/tile_cursor_range.png")),
             unlit: true,
             alpha_mode: AlphaMode::Blend,

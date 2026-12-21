@@ -1,7 +1,10 @@
 use crate::AppState;
-use crate::battle::BattleSystems;
+use crate::battle::move_animation::UnitsMoving;
+use crate::battle::unit_actions::{SelectedUnitAction, can_select_units};
 use crate::battle::unit_sprites::UnitEntity;
+use crate::battle::{BattleSystems, TurnEnded, TurnsStarted};
 use crate::map::{CursorOnTile, OnTileClicked};
+use bevy::ecs::schedule::SystemCondition;
 use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered as PointerHovered;
 use bevy::picking::pointer::PointerButton;
@@ -18,6 +21,10 @@ use simulation::{Battle, BattleUnitId};
 ///   Clicks on UI never reach the tiles or the window, so they change nothing.
 /// - Clicks are handled after the battle's commands, so a click that places a unit selects it.
 /// - UI elements can stand in for a unit, see [UnitProxy].
+/// - When a turn starts, its unit is selected. Choosing an action selects it again, in case another
+///   unit was selected in the meantime.
+/// - Clicks do not select while an action is chosen for the active unit or while a unit is moving,
+///   see [can_select_units]. Hovering always works.
 ///
 /// Nothing here knows about placing units, so other features, such as choosing targets, can build on it.
 pub(super) struct UnitSelectionPlugin;
@@ -27,8 +34,13 @@ impl Plugin for UnitSelectionPlugin {
             Update,
             (
                 (
-                    tile_click_listener.run_if(on_message::<OnTileClicked>),
-                    window_click_listener.run_if(on_message::<PointerClick>),
+                    (
+                        tile_click_listener.run_if(on_message::<OnTileClicked>),
+                        window_click_listener.run_if(on_message::<PointerClick>),
+                    )
+                        .run_if(can_select_units),
+                    select_active_unit
+                        .run_if(on_message::<TurnsStarted>.or_eager(on_message::<TurnEnded>)),
                 )
                     .chain(),
                 update_hovered,
@@ -36,6 +48,10 @@ impl Plugin for UnitSelectionPlugin {
                 .run_if(resource_exists::<Battle>)
                 .run_if(in_state(AppState::Battle))
                 .in_set(BattleSystems::Selection),
+        );
+        app.add_systems(
+            OnEnter(SelectedUnitAction::Move),
+            reselect_active_unit.run_if(resource_exists::<Battle>),
         );
         app.add_observer(select_proxied_unit);
     }
@@ -118,17 +134,54 @@ fn window_click_listener(
     }
 }
 
-/// Selects the unit of an activated [UnitProxy].
+/// Selects the unit whose turn just started.
+fn select_active_unit(
+    mut commands: Commands,
+    mut started: MessageReader<TurnsStarted>,
+    mut ended: MessageReader<TurnEnded>,
+    units: Query<(Entity, &UnitEntity)>,
+    selected: Query<Entity, With<Selected>>,
+) {
+    // Turns end one after another, so the last message tells whose turn it is now.
+    let active = started
+        .read()
+        .map(|started| started.first)
+        .chain(ended.read().map(|ended| ended.next))
+        .last()
+        .flatten();
+    let target = active.and_then(|unit| unit_entity(&units, unit));
+    mark_only(&mut commands, &selected, target, || Selected);
+}
+
+/// Selects the active unit, as an action for it was chosen.
+fn reselect_active_unit(
+    mut commands: Commands,
+    battle: Res<Battle>,
+    units: Query<(Entity, &UnitEntity)>,
+    selected: Query<Entity, With<Selected>>,
+) {
+    let target = battle
+        .active_turn()
+        .and_then(|turn| unit_entity(&units, turn.unit));
+    mark_only(&mut commands, &selected, target, || Selected);
+}
+
+/// Selects the unit of an activated [UnitProxy], if units can be selected.
 fn select_proxied_unit(
     activate: On<Activate>,
     mut commands: Commands,
     proxies: Query<&UnitProxy>,
     units: Query<(Entity, &UnitEntity)>,
     selected: Query<Entity, With<Selected>>,
+    action: Option<Res<State<SelectedUnitAction>>>,
+    moving: UnitsMoving,
 ) {
     let Ok(proxy) = proxies.get(activate.entity) else {
         return;
     };
+    if !can_select_units(action, moving) {
+        return;
+    }
     let target = unit_entity(&units, proxy.unit);
     mark_only(&mut commands, &selected, target, || Selected);
 }
@@ -155,9 +208,10 @@ fn update_hovered(
 #[cfg(test)]
 mod tests {
     use super::{Hovered, PointerHovered, Selected, UnitProxy, UnitSelectionPlugin};
-    use crate::battle::PlaceUnitCommand;
-    use crate::battle::test_support::{battle_app, enemy_positions, first_squad_unit};
+    use crate::battle::test_support::{battle_app, enemy_positions, first_squad_unit, place_squad};
+    use crate::battle::unit_actions::SelectedUnitAction;
     use crate::battle::unit_sprites::UnitEntity;
+    use crate::battle::{EndTurnCommand, PlaceUnitCommand, StartTurnsCommand};
     use crate::map::{CursorOnTile, OnTileClicked};
     use bevy::picking::events::PointerClick;
     use bevy::prelude::*;
@@ -342,5 +396,98 @@ mod tests {
 
         let selected = entity_at(&mut app, hex);
         assert_eq!(vec![selected], marked::<Selected>(&mut app));
+    }
+
+    /// [app] with every squad unit placed and given an entity, and the turns started.
+    fn turns_app() -> App {
+        let mut app = app();
+        let squad: Vec<_> = app
+            .world()
+            .resource::<Battle>()
+            .unplaced_squad_units()
+            .map(|(unit, _)| unit)
+            .collect();
+        place_squad(&mut app);
+        for unit in squad {
+            app.world_mut().spawn(UnitEntity { unit });
+        }
+        app.world_mut().write_message(StartTurnsCommand);
+        app.update();
+        app
+    }
+
+    fn active_entity(app: &mut App) -> Entity {
+        let battle = app.world().resource::<Battle>();
+        let hex = battle.position(battle.active_turn().unwrap().unit).unwrap();
+        entity_at(app, hex)
+    }
+
+    #[test]
+    fn the_active_unit_is_selected_when_the_turns_start() {
+        let mut app = turns_app();
+
+        let active = active_entity(&mut app);
+        assert_eq!(vec![active], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn the_next_unit_is_selected_when_a_turn_ends() {
+        let mut app = turns_app();
+        let unit = app.world().resource::<Battle>().active_turn().unwrap().unit;
+
+        app.world_mut().write_message(EndTurnCommand { unit });
+        app.update();
+
+        let active = active_entity(&mut app);
+        assert_eq!(vec![active], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn clicking_a_unit_does_not_select_it_while_an_action_is_chosen() {
+        let mut app = turns_app();
+        let active = active_entity(&mut app);
+        app.world_mut()
+            .resource_mut::<NextState<SelectedUnitAction>>()
+            .set(SelectedUnitAction::Move);
+        app.update();
+
+        let enemy = enemy_positions(&app)[0];
+        click(&mut app, enemy);
+        let empty = empty_tile(&app);
+        click(&mut app, empty);
+
+        assert_eq!(vec![active], marked::<Selected>(&mut app));
+    }
+
+    #[test]
+    fn hovering_works_while_an_action_is_chosen() {
+        let mut app = turns_app();
+        app.world_mut()
+            .resource_mut::<NextState<SelectedUnitAction>>()
+            .set(SelectedUnitAction::Move);
+        app.update();
+        let hex = enemy_positions(&app)[0];
+
+        app.insert_resource(CursorOnTile { hex });
+        app.update();
+
+        let hovered = entity_at(&mut app, hex);
+        assert_eq!(vec![hovered], marked::<Hovered>(&mut app));
+    }
+
+    #[test]
+    fn entering_move_mode_selects_the_active_unit_again() {
+        let mut app = turns_app();
+        let active = active_entity(&mut app);
+        let enemy = enemy_positions(&app)[0];
+        click(&mut app, enemy);
+        assert_ne!(vec![active], marked::<Selected>(&mut app));
+
+        app.world_mut()
+            .resource_mut::<NextState<SelectedUnitAction>>()
+            .set(SelectedUnitAction::Move);
+        app.update();
+
+        assert_eq!(vec![active], marked::<Selected>(&mut app));
     }
 }

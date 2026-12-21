@@ -2,6 +2,7 @@
 
 use crate::AppState;
 use crate::battle::BattleCommandsPlugin;
+use crate::battle::unit_actions::SelectedUnitAction;
 use crate::battle::{PlaceUnitCommand, StartBattleCommand, StartTurnsCommand};
 use crate::data::MonsterManifest;
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
@@ -103,6 +104,7 @@ pub(super) fn app(squad_size: usize) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin));
     app.insert_state(AppState::SquadSelection);
+    app.add_sub_state::<SelectedUnitAction>();
     app.init_state::<MapState>();
     app.add_message::<LoadMapCommand>();
     app.add_message::<UnloadMapCommand>();

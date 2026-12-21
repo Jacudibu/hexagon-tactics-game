@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::battle::BattleSystems;
+use crate::battle::move_animation::{MoveAnimation, start_move_animations};
 use crate::battle::unit_selection::{Hovered, Selected};
 use crate::camera::MainCamera;
 use crate::data::{MonsterManifest, UnitClassManifest, UnitVisuals};
@@ -30,7 +31,8 @@ impl Plugin for UnitSpritesPlugin {
             (
                 sync_unit_entities
                     .run_if(resource_exists_and_changed::<Battle>)
-                    .in_set(BattleSystems::UnitEntities),
+                    .in_set(BattleSystems::UnitEntities)
+                    .after(start_move_animations),
                 (fit_sprites_to_images, face_camera)
                     .chain()
                     .after(BattleSystems::UnitEntities),
@@ -141,19 +143,36 @@ fn create_team_rings(
     });
 }
 
+/// Unit entities, and whether they are walking along a path.
+type SyncedUnitEntities<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static UnitEntity,
+        &'static mut Transform,
+        &'static Children,
+        Has<MoveAnimation>,
+    ),
+>;
+
+/// Spawns, moves and despawns unit entities to match the [Battle]. A unit walking along a path is left
+/// where it is; it arrives at its tile by itself.
 fn sync_unit_entities(
     mut commands: Commands,
     battle: Res<Battle>,
     map: Res<GameMap>,
-    mut unit_entities: Query<(Entity, &UnitEntity, &mut Transform, &Children)>,
+    mut unit_entities: SyncedUnitEntities,
     mut proxies: Query<&mut TilePickingProxy>,
     assets: SpriteAssets,
 ) {
     let mut shown = HashSet::new();
-    for (entity, unit_entity, mut transform, children) in &mut unit_entities {
+    for (entity, unit_entity, mut transform, children, walking) in &mut unit_entities {
         match battle.position(unit_entity.unit) {
             Some(hex) => {
-                transform.translation = world_position(&map, hex);
+                if !walking {
+                    transform.translation = world_position(&map, hex);
+                }
                 for child in children {
                     if let Ok(mut proxy) = proxies.get_mut(*child) {
                         proxy.hex = hex;
@@ -238,7 +257,7 @@ pub(super) fn unit_visuals<'a>(
 }
 
 /// The middle of the top of the tile at `hex`.
-fn world_position(map: &GameMap, hex: Hex) -> Vec3 {
+pub(super) fn world_position(map: &GameMap, hex: Hex) -> Vec3 {
     let position = HEX_LAYOUT.hex_to_world_pos(hex);
     let height = map.get_tile(hex).map_or_else(
         || {
@@ -392,8 +411,8 @@ mod tests {
         SpriteMesh, TeamRing, TeamRingAssets, UnitEntity, sync_unit_entities,
         with_transparent_margin,
     };
-    use crate::battle::PlaceUnitCommand;
     use crate::battle::test_support::{battle_app, first_squad_unit};
+    use crate::battle::{BattleSystems, PlaceUnitCommand};
     use crate::data::{MonsterManifest, UnitClassManifest, UnitVisuals};
     use crate::sprite_material::SpriteMaterials;
     use bevy::asset::RenderAssetUsages;
@@ -431,7 +450,10 @@ mod tests {
             .resource_mut::<MonsterManifest>()
             .visuals
             .insert(ENEMY_MONSTER, visuals());
-        app.add_systems(Update, sync_unit_entities);
+        app.add_systems(
+            Update,
+            sync_unit_entities.in_set(BattleSystems::UnitEntities),
+        );
 
         let unit = first_squad_unit(&app);
         app.world_mut().write_message(PlaceUnitCommand {

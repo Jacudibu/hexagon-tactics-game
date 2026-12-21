@@ -64,8 +64,8 @@ fn on_highlight_change<
         return;
     };
 
-    for hex in highlighted_tiles.tiles() {
-        let Some(tile_entities) = map_tile_entities.entities.get(hex) else {
+    for (hex, material) in highlighted_tiles.tile_materials(&cursor_materials) {
+        let Some(tile_entities) = map_tile_entities.entities.get(&hex) else {
             error!("Unable to find MapTileEntityBundle for {hex:?}");
             continue;
         };
@@ -86,7 +86,7 @@ fn on_highlight_change<
             TMarker::default(),
             Mesh3d(hexagon_meshes.flat.clone()),
             Transform::from_xyz(0.0, THighlightedTileResource::extra_height(), 0.0),
-            MeshMaterial3d(THighlightedTileResource::material(&cursor_materials)),
+            MeshMaterial3d(material),
             NotShadowCaster,
             ChildOf(parent),
         ));
@@ -122,6 +122,8 @@ mod tests {
         app.insert_resource(HighlightMaterials {
             cursor: Handle::default(),
             range: Handle::default(),
+            range_medium: Handle::default(),
+            range_dark: Handle::default(),
             path_dot: Handle::default(),
             attack: Handle::default(),
             active_unit: Handle::default(),

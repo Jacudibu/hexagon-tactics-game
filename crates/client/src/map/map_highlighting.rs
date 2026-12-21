@@ -16,6 +16,15 @@ trait HighlightedTiles {
 
     fn material(materials: &HighlightMaterials) -> Handle<StandardMaterial>;
 
+    /// Every highlighted tile with its material. By default, every tile gets [Self::material].
+    fn tile_materials(
+        &self,
+        materials: &HighlightMaterials,
+    ) -> impl Iterator<Item = (Hex, Handle<StandardMaterial>)> {
+        let material = Self::material(materials);
+        self.tiles().map(move |hex| (*hex, material.clone()))
+    }
+
     fn name<'a>() -> &'a str;
 
     /// Vertical to the Hexagon Mesh.
@@ -27,4 +36,6 @@ trait HighlightedTiles {
 
 pub use active_unit_highlights::ActiveUnitHighlights;
 pub use map_highlight_plugin::MapHighlightPlugin;
+pub use path_highlights::PathHighlights;
+pub use range_highlights::{RangeHighlights, RangeShade};
 pub use spawn_highlights::{EnemySpawnHighlights, PlayerSpawnHighlights};
