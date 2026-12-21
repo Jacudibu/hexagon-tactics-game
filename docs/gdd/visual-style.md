@@ -21,6 +21,10 @@ Status: draft.
 - [ ] Indicators (movement range, attack range, selection, hover) highlight the whole tile
 - [x] A selected unit's sprite gets an orange outline, a hovered unit's a paler orange one; a hovered unit's tile is highlighted too
 - [x] The sprite outline is drawn by a shader on the sprites (`ExtendedMaterial` on `StandardMaterial`), one texel thick, unlit, around the sprite's opaque texels; sprite images get a transparent margin of one texel when they are loaded, so the outline fits
+- [x] A movement path is a flat, solid, unlit line just above the tile tops (on the fluid surface where there is fluid), a quarter of a hex wide (a quarter of the distance between neighboring tile centres, outline included), ending in an arrowhead. It casts no shadow
+  - [x] Line color: light green, sRGB (0.4, 1.0, 0.3), so it stands out from the grass; outline: black, 0.045 m on each side
+  - [x] The outline is a second, slightly larger mesh just behind the line
+  - [x] The line's texture coordinates run along its length in meters, so a texture can later scroll along it
 - [x] A unit's team is shown by a flat, unlit ring on its tile under its sprite, in the team's color (see combat.md); the ring lies on top of tile highlights and is slightly wider than a 16 pixel sprite
 - [x] Camera is freely movable and rotatable
 - [ ] Camera may be zoomed
