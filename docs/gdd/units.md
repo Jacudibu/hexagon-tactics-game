@@ -22,7 +22,7 @@
 
 ## Skills and weapons as data (decided)
 - [x] Skills and weapons are defined in data files (`assets/data/skills.ron` and `weapons.ron`)
-- [x] Each skill has a name, a description, an AP cost and a minimum and maximum range
+- [x] Each skill has a name, a description, an AP cost, a minimum and maximum range and targeting flags (see combat.md)
 - [x] Each weapon has a name, a description, base stats, a base attack and the basic attack skill it grants
 - [x] A humanoid unit has exactly one weapon: its class's starting weapon, which cannot be changed for now
 - [x] A humanoid's stats are the sum of its class, race and weapon stats; its skills are its weapon's basic attack plus its class's starting skills
