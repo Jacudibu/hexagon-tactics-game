@@ -307,13 +307,14 @@ mod tests {
         SkillButton, end_turn, toggle_attack_mode, toggle_move_mode, update_active_unit_highlight,
     };
     use crate::battle::BattleSystems;
-    use crate::battle::UseSkillCommand;
-    use crate::battle::test_support::{AIM, MELEE_ATTACK, battle_app, turns_app};
+    use crate::battle::test_support::{AIM, MELEE_ATTACK, ai_app, battle_app, turns_app};
     use crate::battle::unit_actions::SelectedUnitAction;
+    use crate::battle::{EndTurnCommand, UseSkillCommand};
     use crate::map::ActiveUnitHighlights;
+    use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use bevy::ui_widgets::Activate;
-    use simulation::{Battle, Hex};
+    use simulation::{Battle, Hex, TeamOwner};
 
     fn with_highlight(mut app: App) -> App {
         app.add_systems(
@@ -361,6 +362,33 @@ mod tests {
         assert_ne!(Some(active), battle.active_turn().map(|turn| turn.unit));
         let highlight = app.world().resource::<ActiveUnitHighlights>();
         assert_eq!(battle.position(next), Some(highlight.tile));
+    }
+
+    #[test]
+    fn the_player_cannot_end_the_turn_or_enter_move_mode_during_an_ai_turn() {
+        let mut app = ai_app();
+        loop {
+            let mut battle = app.world_mut().resource_mut::<Battle>();
+            let turn = battle.active_turn().unwrap();
+            if battle.unit(turn.unit).unwrap().team.owner() == TeamOwner::Ai {
+                break;
+            }
+            battle.end_turn(turn.unit).unwrap();
+        }
+        let end_turn_button = app.world_mut().spawn_empty().observe(end_turn).id();
+        let move_button = app.world_mut().spawn_empty().observe(toggle_move_mode).id();
+
+        app.world_mut().trigger(Activate {
+            entity: end_turn_button,
+        });
+        app.world_mut().trigger(Activate {
+            entity: move_button,
+        });
+
+        let commands = app.world().resource::<Messages<EndTurnCommand>>();
+        assert_eq!(0, commands.iter_current_update_messages().count());
+        app.update();
+        assert_eq!(SelectedUnitAction::None, action(&app));
     }
 
     fn action(app: &App) -> SelectedUnitAction {

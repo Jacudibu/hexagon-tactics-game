@@ -23,7 +23,7 @@
   - [x] The turns start once the player has placed every squad unit and pressed "Start battle"
   - [x] The "End turn" button ends the active unit's turn; the active unit's current AP are shown next to it
   - [x] The active unit's tile is highlighted on the map; the camera does not move to it
-  - [x] For now, units of a team owned by the AI end their turn right away
+  - [x] Units of a team owned by the AI take their turns on their own (see the AI below); the player's input is blocked meanwhile
 - [x] Only the active unit moves, spending AP (see "To try: action points" below)
   - [x] The active unit is selected automatically when its turn starts
   - [x] The "Move" button next to "End turn" enters move mode; clicking it again or right-clicking leaves it. A right-click only counts if the mouse was not dragged, so camera drags keep working. The unit stays in move mode after moving, and leaves it when its turn ends
@@ -82,9 +82,16 @@
   - [x] Once the battle has ended, the map and the battle buttons take no more input; the camera can still be moved
 - [ ] Facing is not a priority, but should be in the final prototype; it is shown by an arrow indicator on the tile (see visual-style.md)
 - [ ] For now, facing affects damage: frontal attacks deal -X%, side attacks deal default damage, backstabs deal +X% bonus damage (X: TBD)
-- [ ] Opponent: ideally an AI; for a proof of concept it only moves to the closest target and attacks
-- [ ] The AI uses the same commands as a player
-- [ ] For the AI, "closest" is measured along a proper path and takes attack range into account: the way to a tile it can attack from, not to the target itself
+- [x] Opponent: ideally an AI; for a proof of concept it only moves to the closest target and attacks
+- [x] The AI uses the same commands as a player, one at a time, with the same checks
+- [x] For the AI, "closest" is measured along a proper path and takes attack range into account: the way to a tile it can attack from, not to the target itself
+  - [x] The AI's attacks are the skills the unit knows that deal damage and can target enemies. An attack tile is a tile from which one of them hits the target. The path follows the movement rules but is not limited by the AP; the tile the unit stands on counts as 0 steps
+  - [x] The target is the living player unit with the shortest path to an attack tile. Ties go to the target with the lowest health, then to the one placed first
+  - [x] The AI decides anew before every command, so once its target dies, it goes for the next one with the AP it has left
+  - [x] Standing on an attack tile, the AI unit does not move. It attacks with the first of its attacks, in the order of its skills, that it can afford and that hits the target from there, and keeps attacking while it has the AP and the target is in range
+  - [x] Otherwise, it moves along the shortest path towards the closest attack tile, as far as its AP allow, even if it cannot attack this turn. It never ends a move on an occupied tile, so it stops short of an ally standing in the way
+  - [x] It ends its turn when it can do nothing more, and right away when it cannot get to any tile to attack a player unit from
+  - [x] Its moves are animated as the player's are; after each attack it pauses for 0.5 seconds, so the player can follow
 
 ## Status effects (decided)
 - [x] Skills apply status effects, defined as data in `assets/data/status_effects.ron` (see units.md for the skill effect). A status effect changes stats or damage for a while. Status effects can be positive or negative; for now only positive ones are in use
@@ -135,7 +142,6 @@ Questions to settle:
 ## Open (all TBD)
 - Fall damage amount
 - Squad size
-- What the AI does when it cannot reach any tile to attack from
 
 ## Notes
 - The turn order bar should ideally preview where a unit lands in the order before an action is confirmed

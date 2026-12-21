@@ -10,12 +10,14 @@ use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
 use crate::map::{LoadMapCommand, MapState, UnloadMapCommand};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
+use bevy::time::TimeUpdateStrategy;
 use simulation::{
     BaseStats, Battle, BattleOutcome, BattleUnitId, Condition, Definitions, ENEMY_MONSTER, GameMap,
     Hex, HexagonalMap, Id, Modifiers, Monster, Run, STARTING_SQUAD_SIZE, Skill, SkillEffect,
     SpawnSide, SpawnTiles, StatusEffect, TargetShape, TeamId, TeamOwner, TileData, UnitClass,
     UnitDefinitions, UnitRace, Weapon,
 };
+use std::time::Duration;
 
 fn stats() -> BaseStats {
     BaseStats {
@@ -28,7 +30,8 @@ fn stats() -> BaseStats {
     }
 }
 
-fn monsters() -> Definitions<Monster> {
+/// The slime, knowing `skills`.
+fn monsters(skills: Vec<Id<Skill>>) -> Definitions<Monster> {
     Definitions::from_iter([(
         ENEMY_MONSTER,
         Monster {
@@ -36,7 +39,7 @@ fn monsters() -> Definitions<Monster> {
             description: String::new(),
             base_stats: stats(),
             base_attack: 1,
-            skills: Vec::new(),
+            skills,
         },
     )])
 }
@@ -203,7 +206,7 @@ pub(super) fn app(squad_size: usize) -> App {
     app.add_message::<UnloadMapCommand>();
     app.insert_resource(run(squad_size));
     app.insert_resource(MonsterManifest {
-        definitions: monsters(),
+        definitions: monsters(Vec::new()),
         visuals: Default::default(),
     });
     app.insert_resource(SkillManifest {
@@ -276,6 +279,26 @@ pub(super) fn place_squad(app: &mut App) {
 /// The squad units are faster than the enemies, so a squad unit has the first turn.
 pub(super) fn turns_app() -> App {
     let mut app = battle_app();
+    place_squad(&mut app);
+    app.world_mut().write_message(StartTurnsCommand);
+    app.update();
+    app
+}
+
+/// How much time passes in each update of an [ai_app].
+pub(super) const AI_APP_FRAME: Duration = Duration::from_millis(100);
+
+/// A [turns_app] whose enemies know [MELEE_ATTACK], which reaches across the whole map, so the AI attacks
+/// without moving. Every update advances the time by [AI_APP_FRAME].
+pub(super) fn ai_app() -> App {
+    let mut app = app(STARTING_SQUAD_SIZE);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(AI_APP_FRAME));
+    app.world_mut()
+        .resource_mut::<MonsterManifest>()
+        .definitions = monsters(vec![MELEE_ATTACK]);
+    app.world_mut().write_message(StartBattleCommand);
+    app.update();
+    load_map(&mut app, map(vec![roomy_spawn_tiles()]));
     place_squad(&mut app);
     app.world_mut().write_message(StartTurnsCommand);
     app.update();

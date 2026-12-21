@@ -19,7 +19,7 @@ use crate::battle::attack_action::AttackActionPlugin;
 use crate::battle::battle_end_ui::BattleEndUiPlugin;
 use crate::battle::damage_numbers::DamageNumbersPlugin;
 use crate::battle::move_action::MoveActionPlugin;
-use crate::battle::move_animation::MoveAnimationPlugin;
+use crate::battle::move_animation::{MoveAnimationPlugin, no_unit_is_moving};
 use crate::battle::placement_ui::PlacementUiPlugin;
 use crate::battle::status_effect_markers::StatusEffectMarkersPlugin;
 use crate::battle::turn_order_bar::TurnOrderBarPlugin;
@@ -32,10 +32,11 @@ use crate::data::{MonsterManifest, SkillManifest, StatusEffectManifest};
 use crate::map::{LoadMapCommand, MapState, TilePickingSystems, UnloadMapCommand};
 use bevy::prelude::*;
 use simulation::{
-    AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex, Id, Run,
-    Skill, SkillDefinitions, SkillHit, TeamOwner, Turn,
+    AiCommand, AppliedStatusEffect, Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex,
+    Id, Run, Skill, SkillDefinitions, SkillHit, TeamOwner, Turn,
 };
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// A battle, from loading its map to its end.
 ///
@@ -46,7 +47,9 @@ use std::path::PathBuf;
 /// 5. Once every squad unit is placed, [StartTurnsCommand] ends the placement and starts the turns,
 ///    answered by [TurnsStarted]
 /// 6. [EndTurnCommand] ends the active unit's turn and starts the next one, answered by [TurnEnded].
-///    Units of a team owned by the AI end their turns right away, for now.
+///    Units of a team owned by the AI act on their own, through the same commands as the player: the AI
+///    picks them one at a time, see [Battle::ai_command]. It waits while a unit walks, and for
+///    [AI_ATTACK_PAUSE] after each attack, so the player can follow. The player's input is blocked meanwhile.
 /// 7. [MoveUnitCommand] moves the active unit and spends the action points it costs, answered by
 ///    [UnitMoved]. The player chooses where in move mode, see [SelectedUnitAction].
 /// 8. [UseSkillCommand] has the active unit use one of its skills on a tile, spending its AP cost,
@@ -135,9 +138,16 @@ impl Plugin for BattleCommandsPlugin {
             )
                 .in_set(BattleSystems::Commands),
         );
+        app.init_resource::<AiPause>();
         app.add_systems(
             Update,
-            end_ai_turns
+            (
+                tick_ai_pause,
+                send_ai_commands
+                    .run_if(ai_pause_is_over)
+                    .run_if(no_unit_is_moving),
+            )
+                .chain()
                 .run_if(in_battle_phase(BattlePhase::Turns))
                 .run_if(in_state(AppState::Battle))
                 .in_set(BattleSystems::Input),
@@ -537,41 +547,96 @@ fn end_run_command_listener(
     run_ended.write(RunEnded);
 }
 
-/// For now, the AI only ends the turns of its units, through the same command as the player.
-fn end_ai_turns(battle: Res<Battle>, mut end_turn: MessageWriter<EndTurnCommand>) {
+/// How long the AI waits after an attack before its next command, so the player can follow.
+const AI_ATTACK_PAUSE: Duration = Duration::from_millis(500);
+
+/// The pause after an AI attack, see [AI_ATTACK_PAUSE]. `None` if the AI does not wait.
+#[derive(Resource, Default)]
+struct AiPause(Option<Timer>);
+
+/// Counts down the [AiPause], and ends it once it is over.
+fn tick_ai_pause(time: Res<Time>, mut pause: ResMut<AiPause>) {
+    if let Some(timer) = pause.0.as_mut()
+        && timer.tick(time.delta()).is_finished()
+    {
+        pause.0 = None;
+    }
+}
+
+/// Run condition: the AI does not pause after an attack.
+fn ai_pause_is_over(pause: Res<AiPause>) -> bool {
+    pause.0.is_none()
+}
+
+/// Sends the AI's next command for the active unit, if a team owned by the AI controls it, through the
+/// same commands as the player's input. Runs only while no unit walks, so moves are animated before the
+/// next command is picked, and not during an [AiPause].
+fn send_ai_commands(
+    battle: Res<Battle>,
+    map: Res<GameMap>,
+    skills: Res<SkillManifest>,
+    mut pause: ResMut<AiPause>,
+    mut end_turn: MessageWriter<EndTurnCommand>,
+    mut move_unit: MessageWriter<MoveUnitCommand>,
+    mut use_skill: MessageWriter<UseSkillCommand>,
+) {
     let Some(turn) = battle.active_turn() else {
         return;
     };
     let owned_by_ai = battle
         .unit(turn.unit)
         .is_some_and(|unit| unit.team.owner() == TeamOwner::Ai);
-    if owned_by_ai {
-        end_turn.write(EndTurnCommand { unit: turn.unit });
+    if !owned_by_ai {
+        return;
+    }
+
+    match battle.ai_command(&map, &skills.definitions) {
+        Some(AiCommand::Move { unit, to }) => {
+            move_unit.write(MoveUnitCommand { unit, to });
+        }
+        Some(AiCommand::UseSkill {
+            unit,
+            skill,
+            target,
+        }) => {
+            use_skill.write(UseSkillCommand {
+                unit,
+                skill,
+                target,
+            });
+            pause.0 = Some(Timer::new(AI_ATTACK_PAUSE, TimerMode::Once));
+        }
+        Some(AiCommand::EndTurn { unit }) => {
+            end_turn.write(EndTurnCommand { unit });
+        }
+        None => {}
     }
 }
 
-fn clean_up(mut commands: Commands) {
+fn clean_up(mut commands: Commands, mut pause: ResMut<AiPause>) {
     commands.remove_resource::<Battle>();
+    pause.0 = None;
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        BattleEnded, EndRunCommand, EndTurnCommand, MoveUnitCommand, PlaceUnitCommand,
-        RemoveUnitCommand, RunEnded, SkillUsed, StartBattleCommand, StartTurnsCommand, TEST_MAP,
-        TurnEnded, TurnsStarted, UnitMoved, UnitPlaced, UnitRemoved, UseSkillCommand,
+        AI_ATTACK_PAUSE, BattleEnded, EndRunCommand, EndTurnCommand, MoveUnitCommand,
+        PlaceUnitCommand, RemoveUnitCommand, RunEnded, SkillUsed, StartBattleCommand,
+        StartTurnsCommand, TEST_MAP, TurnEnded, TurnsStarted, UnitMoved, UnitPlaced, UnitRemoved,
+        UseSkillCommand, players_turn,
     };
     use crate::AppState;
     use crate::battle::test_support::{
-        MELEE_ATTACK, active_unit_owner, app, battle_app, enemy_positions, first_squad_unit,
-        load_map, lose_battle, map, place_squad, turns_app, win_battle,
+        AI_APP_FRAME, MELEE_ATTACK, active_unit_owner, ai_app, app, battle_app, enemy_positions,
+        first_squad_unit, load_map, lose_battle, map, place_squad, turns_app, win_battle,
     };
     use crate::map::{LoadMapCommand, UnloadMapCommand};
     use bevy::ecs::message::Messages;
     use bevy::prelude::*;
     use simulation::{
-        Battle, BattleOutcome, BattlePhase, GameMap, Hex, MOVEMENT_COST, Run, STARTING_SQUAD_SIZE,
-        TeamId, TeamOwner,
+        Battle, BattleOutcome, BattlePhase, BattleUnitId, GameMap, Hex, MOVEMENT_COST, Run,
+        STARTING_SQUAD_SIZE, TeamId, TeamOwner,
     };
     use std::path::PathBuf;
 
@@ -805,6 +870,103 @@ mod tests {
         }
 
         assert!(ended_ai_turns > 0);
+    }
+
+    /// Ends the turn of the active unit, if the player controls it, then updates the app.
+    fn end_players_turn_and_update(app: &mut App) {
+        if let Some(turn) = players_turn(app.world().resource::<Battle>()) {
+            app.world_mut()
+                .write_message(EndTurnCommand { unit: turn.unit });
+        }
+        app.update();
+    }
+
+    /// Whether `unit` belongs to a team owned by the AI.
+    fn owned_by_ai(app: &App, unit: BattleUnitId) -> bool {
+        let battle = app.world().resource::<Battle>();
+        battle.unit(unit).unwrap().team.owner() == TeamOwner::Ai
+    }
+
+    #[test]
+    fn ai_units_attack_through_the_same_commands_as_the_player_until_the_squad_is_defeated() {
+        let mut app = ai_app();
+        let mut ai_attacks = 0;
+        let mut ended = Vec::new();
+
+        for _ in 0..1000 {
+            end_players_turn_and_update(&mut app);
+            let used = app.world().resource::<Messages<SkillUsed>>();
+            let used: Vec<SkillUsed> = used.iter_current_update_messages().cloned().collect();
+            ai_attacks += used
+                .iter()
+                .filter(|used| owned_by_ai(&app, used.unit))
+                .count();
+            let battle_ended = app.world().resource::<Messages<BattleEnded>>();
+            ended.extend(battle_ended.iter_current_update_messages().copied());
+            if !ended.is_empty() {
+                break;
+            }
+        }
+
+        assert!(ai_attacks > 0);
+        assert_eq!(
+            vec![BattleEnded {
+                outcome: BattleOutcome::Defeat
+            }],
+            ended
+        );
+        // Nobody acts once the battle has ended.
+        app.update();
+        let used = app.world().resource::<Messages<SkillUsed>>();
+        assert_eq!(0, used.iter_current_update_messages().count());
+        let ended = app.world().resource::<Messages<TurnEnded>>();
+        assert_eq!(0, ended.iter_current_update_messages().count());
+    }
+
+    #[test]
+    fn the_ai_waits_half_a_second_after_each_attack() {
+        let mut app = ai_app();
+        // The frame of every command of an AI unit, and whether it was an attack.
+        let mut ai_commands: Vec<(u32, bool)> = Vec::new();
+
+        for frame in 0..300 {
+            end_players_turn_and_update(&mut app);
+            let used = app.world().resource::<Messages<SkillUsed>>();
+            let attackers: Vec<BattleUnitId> = used
+                .iter_current_update_messages()
+                .map(|used| used.unit)
+                .collect();
+            let ended = app.world().resource::<Messages<TurnEnded>>();
+            let ended: Vec<BattleUnitId> = ended
+                .iter_current_update_messages()
+                .map(|ended| ended.unit)
+                .collect();
+            for unit in attackers {
+                if owned_by_ai(&app, unit) {
+                    ai_commands.push((frame, true));
+                }
+            }
+            for unit in ended {
+                if owned_by_ai(&app, unit) {
+                    ai_commands.push((frame, false));
+                }
+            }
+            if app.world().resource::<Battle>().outcome().is_some() {
+                break;
+            }
+        }
+
+        let pause_frames = (AI_ATTACK_PAUSE.as_millis() / AI_APP_FRAME.as_millis()) as u32;
+        let after_attacks: Vec<u32> = ai_commands
+            .windows(2)
+            .filter(|pair| pair[0].1)
+            .map(|pair| pair[1].0 - pair[0].0)
+            .collect();
+        assert!(!after_attacks.is_empty());
+        assert!(
+            after_attacks.iter().all(|frames| *frames >= pause_frames),
+            "{after_attacks:?}"
+        );
     }
 
     #[test]
