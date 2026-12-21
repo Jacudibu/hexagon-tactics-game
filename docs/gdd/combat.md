@@ -3,6 +3,10 @@
 ## Decided
 - Turn-based, on a hex map
 - Deep, in the spirit of Final Fantasy Tactics / Fire Emblem
+- [x] Every unit in a battle belongs to a team; units of the same team are allies, everyone outside a unit's team is an enemy
+- [x] A team has an owner: the player or the AI
+- [x] For now there are exactly two teams: the player's team (the squad), owned by the player, and the enemy team (the monsters), owned by the AI
+- [x] Every unit has a ring in its team's color under its sprite: the blue of player spawn positions for the player's team, the red of enemy spawn positions for the enemy team
 - [x] Units can be hovered and selected, squad units and monsters alike: hovering a unit's sprite or its tile hovers the unit, clicking it selects it, clicking an empty tile or nothing deselects
 - [x] A hovered unit's stats are shown in a popup next to the cursor; a selected unit's stats stay in a panel in the lower left corner
 - [x] The popup and the panel show a unit's name, its class and race (or that it is a monster), current and max health, its other stats, its weapon with its base attack (a monster's own base attack instead) and its skills with AP cost and range

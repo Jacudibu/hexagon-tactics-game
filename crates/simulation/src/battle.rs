@@ -1,4 +1,4 @@
-use crate::{Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, Unit};
+use crate::{Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit};
 use hexx::Hex;
 use std::fmt::{Display, Formatter};
 
@@ -19,8 +19,8 @@ pub struct BattleUnitId(usize);
 #[derive(Debug, Clone, PartialEq)]
 pub struct BattleUnit {
     pub unit: Unit,
-    /// The side whose spawn positions the unit is placed on: the player's for squad units.
-    pub side: SpawnSide,
+    /// The squad's units are on the player's team, the monsters on the enemy team.
+    pub team: TeamId,
 }
 
 /// Where a unit was placed.
@@ -91,19 +91,19 @@ impl Battle {
             // There are enough positions, as checked above.
             let index = random.below(free_enemy_positions.len() as u32) as usize;
             let hex = free_enemy_positions.swap_remove(index);
-            let id = battle.add_unit(Unit::new_monster(ENEMY_MONSTER, monster), SpawnSide::Enemy);
+            let id = battle.add_unit(Unit::new_monster(ENEMY_MONSTER, monster), TeamId::Enemy);
             battle.placements.push(Placement { unit: id, hex });
         }
 
         for unit in squad {
-            battle.add_unit(unit.clone(), SpawnSide::Player);
+            battle.add_unit(unit.clone(), TeamId::Player);
         }
 
         Ok(battle)
     }
 
-    fn add_unit(&mut self, unit: Unit, side: SpawnSide) -> BattleUnitId {
-        self.units.push(BattleUnit { unit, side });
+    fn add_unit(&mut self, unit: Unit, team: TeamId) -> BattleUnitId {
+        self.units.push(BattleUnit { unit, team });
         BattleUnitId(self.units.len() - 1)
     }
 
@@ -129,7 +129,7 @@ impl Battle {
     /// The units of the player's squad that are not placed yet.
     pub fn unplaced_squad_units(&self) -> impl Iterator<Item = (BattleUnitId, &BattleUnit)> {
         self.units()
-            .filter(|(id, unit)| unit.side == SpawnSide::Player && self.position(*id).is_none())
+            .filter(|(id, unit)| unit.team == TeamId::Player && self.position(*id).is_none())
     }
 
     /// Where the unit stands, or `None` if it is not placed.
@@ -202,7 +202,7 @@ impl Battle {
     fn check_squad_unit(&self, id: BattleUnitId) -> Result<(), PlacementError> {
         match self.unit(id) {
             None => Err(PlacementError::UnknownUnit),
-            Some(unit) if unit.side != SpawnSide::Player => Err(PlacementError::NotASquadUnit),
+            Some(unit) if unit.team != TeamId::Player => Err(PlacementError::NotASquadUnit),
             Some(_) => Ok(()),
         }
     }
@@ -282,7 +282,7 @@ mod tests {
     use crate::unit_generation::test_fixtures::TestDefinitions;
     use crate::{
         BaseStats, Definitions, GameMap, Hex, HexagonalMap, Id, Monster, SeededRandom, SpawnSide,
-        SpawnTiles, TileData, Unit, UnitKind, generate_unit,
+        SpawnTiles, TeamId, TileData, Unit, UnitKind, generate_unit,
     };
     use pretty_assertions::assert_eq;
 
@@ -356,7 +356,7 @@ mod tests {
     fn squad_ids(battle: &Battle) -> Vec<BattleUnitId> {
         battle
             .units()
-            .filter(|(_, unit)| unit.side == SpawnSide::Player)
+            .filter(|(_, unit)| unit.team == TeamId::Player)
             .map(|(id, _)| id)
             .collect()
     }
@@ -401,7 +401,7 @@ mod tests {
 
         let enemies: Vec<(BattleUnitId, Hex)> = battle
             .placed_units()
-            .filter(|(id, _)| battle.unit(*id).unwrap().side == SpawnSide::Enemy)
+            .filter(|(id, _)| battle.unit(*id).unwrap().team == TeamId::Enemy)
             .collect();
         let positions: Vec<Hex> = enemies.iter().map(|(_, hex)| *hex).collect();
         let enemy_tiles = roomy_set(0).enemy().to_vec();
@@ -449,6 +449,47 @@ mod tests {
             .map(|(_, unit)| unit.unit.clone())
             .collect();
         assert_eq!(squad, unplaced);
+    }
+
+    #[test]
+    fn squad_units_are_on_the_players_team() {
+        let squad = squad(3);
+        let map = map(vec![roomy_set(0)]);
+
+        let battle =
+            Battle::start(&map, &squad, &monsters(), &mut FixedRandom::new([0, 0, 0])).unwrap();
+
+        let squad_teams: Vec<TeamId> = battle
+            .unplaced_squad_units()
+            .map(|(_, unit)| unit.team)
+            .collect();
+        assert_eq!(vec![TeamId::Player; 3], squad_teams);
+    }
+
+    #[test]
+    fn monsters_are_on_the_enemy_team() {
+        let map = map(vec![roomy_set(0)]);
+        // Set 0, three enemies.
+        let battle = start(&map, 3, &mut FixedRandom::new([0, 2, 0, 0, 0]));
+
+        let monsters: Vec<TeamId> = battle
+            .units()
+            .filter(|(_, unit)| matches!(unit.unit.kind, UnitKind::Monster(_)))
+            .map(|(_, unit)| unit.team)
+            .collect();
+        assert_eq!(vec![TeamId::Enemy; 3], monsters);
+    }
+
+    #[test]
+    fn squad_units_are_allies_and_monsters_their_enemies() {
+        let battle = battle(&[(0, 0), (1, 0)], &[(0, 2)], 2);
+        let units = squad_ids(&battle);
+        let enemy = battle.unit_at(Hex::new(0, 2)).unwrap();
+        let team = |id| battle.unit(id).unwrap().team;
+
+        assert!(team(units[0]).is_ally_of(team(units[1])));
+        assert!(team(units[0]).is_enemy_of(team(enemy)));
+        assert!(team(enemy).is_enemy_of(team(units[1])));
     }
 
     #[test]
