@@ -2,7 +2,10 @@ use crate::AppState;
 use crate::battle::unit_selection::Selected;
 use crate::battle::unit_sprites::UnitEntity;
 use crate::battle::unit_stat_popups::SelectedUnitActions;
-use crate::battle::{BattleSystems, PlaceUnitCommand, RemoveUnitCommand, UnitPlaced};
+use crate::battle::{
+    BattleSystems, PlaceUnitCommand, RemoveUnitCommand, StartTurnsCommand, UnitPlaced,
+    in_battle_phase,
+};
 use crate::data::{UnitClassManifest, UnitRaceManifest};
 use crate::map::{OnTileClicked, PlayerSpawnHighlights};
 use crate::unit_description::describe_kind;
@@ -14,12 +17,14 @@ use bevy::feathers::tokens;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
-use simulation::{Battle, BattleUnitId, SpawnSide, TeamId};
+use simulation::{Battle, BattlePhase, BattleUnitId, SpawnSide, TeamId};
 
 /// Placing the squad: the list of units still to place, the free player spawn positions and the way to battle.
 ///
 /// The player picks a unit from the list, then clicks a free player spawn position to place it.
 /// A selected placed squad unit is taken off the map again by the "Remove" button below its panel.
+/// Once every squad unit is placed, the "Start battle" button ends the placement and starts the turns.
+/// Then the list, the spawn position highlights and the buttons go away.
 pub(super) struct PlacementUiPlugin;
 impl Plugin for PlacementUiPlugin {
     fn build(&self, app: &mut App) {
@@ -37,7 +42,7 @@ impl Plugin for PlacementUiPlugin {
             Update,
             tile_click_listener
                 .run_if(on_message::<OnTileClicked>)
-                .run_if(resource_exists::<Battle>)
+                .run_if(in_battle_phase(BattlePhase::Placement))
                 .run_if(in_state(AppState::Battle))
                 .in_set(BattleSystems::Input),
         );
@@ -109,6 +114,9 @@ fn removable_selected_unit(
     selected: &Query<&UnitEntity, With<Selected>>,
     battle: &Battle,
 ) -> Option<BattleUnitId> {
+    if battle.phase() != BattlePhase::Placement {
+        return None;
+    }
     selected
         .iter()
         .map(|unit| unit.unit)
@@ -172,10 +180,15 @@ fn forget_placed_pick(mut placed: MessageReader<UnitPlaced>, mut picked: ResMut<
     }
 }
 
+/// Highlights the free player spawn positions while placing, and nothing afterwards.
 fn update_spawn_highlights(mut commands: Commands, battle: Res<Battle>) {
-    commands.insert_resource(PlayerSpawnHighlights {
-        tiles: battle.free_spawn_positions(SpawnSide::Player).collect(),
-    });
+    if battle.phase() == BattlePhase::Placement {
+        commands.insert_resource(PlayerSpawnHighlights {
+            tiles: battle.free_spawn_positions(SpawnSide::Player).collect(),
+        });
+    } else {
+        commands.remove_resource::<PlayerSpawnHighlights>();
+    }
 }
 
 #[derive(Component, Clone, Default)]
@@ -258,11 +271,21 @@ fn rebuild_start_battle_button(
     let root = root.entity();
     commands.entity(root).despawn_related::<Children>();
 
+    if battle.phase() != BattlePhase::Placement {
+        return;
+    }
+
     let any_squad_unit_placed = battle
         .placed_units()
         .any(|(unit, _)| is_squad_unit(&battle, unit));
-    if any_squad_unit_placed {
-        commands.spawn_scene(start_battle_button(root));
+    if !any_squad_unit_placed {
+        return;
+    }
+
+    let button = commands.spawn_scene(start_battle_button(root)).id();
+    let every_squad_unit_placed = battle.unplaced_squad_units().next().is_none();
+    if !every_squad_unit_placed {
+        commands.entity(button).insert(InteractionDisabled);
     }
 }
 
@@ -324,7 +347,7 @@ fn unit_button(parent: Entity, unit: BattleUnitId, label: &str, picked: bool) ->
     }
 }
 
-/// Shown once a squad unit is placed. Starting the turns is not possible yet, so it stays disabled.
+/// Shown once a squad unit is placed, and disabled until every squad unit is placed.
 fn start_battle_button(parent: Entity) -> impl Scene {
     bsn! {
         ChildOf(parent)
@@ -333,19 +356,32 @@ fn start_battle_button(parent: Entity) -> impl Scene {
             @variant: ButtonVariant::Primary,
         }
         AccessibleLabel("Start battle")
-        InteractionDisabled
+        on(start_turns)
     }
+}
+
+fn start_turns(_activate: On<Activate>, mut start: MessageWriter<StartTurnsCommand>) {
+    start.write(StartTurnsCommand);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::remove_selected_unit;
-    use crate::battle::PlaceUnitCommand;
-    use crate::battle::test_support::{battle_app, first_squad_unit};
+    use super::{remove_selected_unit, start_turns, update_spawn_highlights};
+    use crate::battle::test_support::{battle_app, first_squad_unit, place_squad, turns_app};
     use crate::battle::unit_selection::Selected;
     use crate::battle::unit_sprites::UnitEntity;
+    use crate::battle::{BattleSystems, PlaceUnitCommand};
+    use crate::map::PlayerSpawnHighlights;
+    use bevy::ecs::system::IntoObserverSystem;
+    use bevy::prelude::*;
     use bevy::ui_widgets::Activate;
-    use simulation::{Battle, Hex};
+    use simulation::{Battle, BattlePhase, Hex};
+
+    fn press<M>(app: &mut App, observer: impl IntoObserverSystem<Activate, M>) {
+        let button = app.world_mut().spawn_empty().observe(observer).id();
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+    }
 
     #[test]
     fn removing_a_selected_placed_unit_returns_it_to_the_list() {
@@ -357,14 +393,8 @@ mod tests {
         });
         app.update();
         app.world_mut().spawn((UnitEntity { unit }, Selected));
-        let button = app
-            .world_mut()
-            .spawn_empty()
-            .observe(remove_selected_unit)
-            .id();
 
-        app.world_mut().trigger(Activate { entity: button });
-        app.update();
+        press(&mut app, remove_selected_unit);
 
         let battle = app.world().resource::<Battle>();
         assert_eq!(None, battle.position(unit));
@@ -382,15 +412,67 @@ mod tests {
             .unwrap();
         app.world_mut()
             .spawn((UnitEntity { unit: enemy }, Selected));
-        let button = app
-            .world_mut()
-            .spawn_empty()
-            .observe(remove_selected_unit)
-            .id();
 
-        app.world_mut().trigger(Activate { entity: button });
-        app.update();
+        press(&mut app, remove_selected_unit);
 
         assert_eq!(Some(hex), app.world().resource::<Battle>().position(enemy));
+    }
+
+    #[test]
+    fn pressing_start_battle_with_every_unit_placed_starts_the_turns() {
+        let mut app = battle_app();
+        place_squad(&mut app);
+
+        press(&mut app, start_turns);
+
+        let battle = app.world().resource::<Battle>();
+        assert_eq!(BattlePhase::Turns, battle.phase());
+    }
+
+    #[test]
+    fn remove_button_does_nothing_once_the_turns_started() {
+        let mut app = turns_app();
+        let unit = first_placed_squad_unit(&app);
+        let hex = app.world().resource::<Battle>().position(unit);
+        app.world_mut().spawn((UnitEntity { unit }, Selected));
+
+        press(&mut app, remove_selected_unit);
+
+        assert_eq!(hex, app.world().resource::<Battle>().position(unit));
+    }
+
+    #[test]
+    fn spawn_positions_are_no_longer_highlighted_once_the_turns_started() {
+        let mut app = battle_app();
+        app.add_systems(
+            Update,
+            update_spawn_highlights
+                .run_if(resource_exists_and_changed::<Battle>)
+                .after(BattleSystems::Commands),
+        );
+        app.update();
+        place_squad(&mut app);
+        assert!(
+            app.world()
+                .get_resource::<PlayerSpawnHighlights>()
+                .is_some()
+        );
+
+        press(&mut app, start_turns);
+
+        assert!(
+            app.world()
+                .get_resource::<PlayerSpawnHighlights>()
+                .is_none()
+        );
+    }
+
+    fn first_placed_squad_unit(app: &App) -> simulation::BattleUnitId {
+        let battle = app.world().resource::<Battle>();
+        battle
+            .placed_units()
+            .map(|(unit, _)| unit)
+            .find(|unit| battle.unit(*unit).unwrap().team == simulation::TeamId::Player)
+            .unwrap()
     }
 }

@@ -38,7 +38,7 @@ pub fn calculate_fluid_column_height(fluid_height: u8) -> f32 {
 }
 
 pub use map_change_requests::{TileChangeRequest, TileChangedEvent};
-pub use map_highlighting::{EnemySpawnHighlights, PlayerSpawnHighlights};
+pub use map_highlighting::{ActiveUnitHighlights, EnemySpawnHighlights, PlayerSpawnHighlights};
 pub use map_spawning::{LoadMapCommand, UnloadMapCommand};
 pub use map_tile_picking::CursorOnTile;
 pub use map_tile_picking::{OnTileClicked, TilePickingProxy, TilePickingSystems};

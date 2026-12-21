@@ -1,6 +1,13 @@
+mod timeline;
+
 use crate::{Definitions, GameMap, Id, Monster, Random, SpawnSide, SpawnTiles, TeamId, Unit};
 use hexx::Hex;
 use std::fmt::{Display, Formatter};
+use timeline::Timeline;
+pub use timeline::{
+    ACTION_POINTS_PER_TURN, CHARGE_PER_UNSPENT_ACTION_POINT, END_TURN_COST, EndTurnError,
+    TURN_THRESHOLD, Turn,
+};
 
 /// The monster every enemy is, for now.
 pub const ENEMY_MONSTER: Id<Monster> = Id::from_name("Slime");
@@ -30,9 +37,20 @@ struct Placement {
     hex: Hex,
 }
 
+/// What is happening in a [Battle].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BattlePhase {
+    /// The player places the squad units. Nobody takes turns yet.
+    Placement,
+    /// The units take turns, in the order of the timeline.
+    Turns,
+}
+
 /// One battle on a map: its units, where they stand and the spawn positions they were placed on.
 ///
 /// The battle starts with the enemies placed. The squad units are then placed by the player.
+/// Once every squad unit is placed, [Battle::start_turns] ends the placement, and the units take turns
+/// in the order of a timeline based on their speed (see [TURN_THRESHOLD]).
 #[derive(Debug, PartialEq)]
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct Battle {
@@ -43,6 +61,8 @@ pub struct Battle {
     /// A unit removed and placed again moves to the back. Enemies are placed when the battle starts,
     /// so they come before the squad units.
     placements: Vec<Placement>,
+    /// Who acts when. `None` while the squad is being placed.
+    timeline: Option<Timeline>,
 }
 
 impl Battle {
@@ -84,6 +104,7 @@ impl Battle {
             spawn_tiles,
             units: Vec::new(),
             placements: Vec::new(),
+            timeline: None,
         };
 
         let mut free_enemy_positions = battle.spawn_tiles.enemy().to_vec();
@@ -200,11 +221,79 @@ impl Battle {
     }
 
     fn check_squad_unit(&self, id: BattleUnitId) -> Result<(), PlacementError> {
+        if self.phase() != BattlePhase::Placement {
+            return Err(PlacementError::PlacementOver);
+        }
         match self.unit(id) {
             None => Err(PlacementError::UnknownUnit),
             Some(unit) if unit.team != TeamId::Player => Err(PlacementError::NotASquadUnit),
             Some(_) => Ok(()),
         }
+    }
+}
+
+impl Battle {
+    #[must_use]
+    pub fn phase(&self) -> BattlePhase {
+        if self.timeline.is_some() {
+            BattlePhase::Turns
+        } else {
+            BattlePhase::Placement
+        }
+    }
+
+    /// Ends the placement and starts the timeline with every placed unit, so the first turn starts.
+    /// Returns that turn, which is `None` only if the battle has no units.
+    ///
+    /// Every squad unit must be placed. Nothing changes if starting fails.
+    pub fn start_turns(&mut self) -> Result<Option<Turn>, StartTurnsError> {
+        if self.phase() != BattlePhase::Placement {
+            return Err(StartTurnsError::AlreadyStarted);
+        }
+        if self.unplaced_squad_units().next().is_some() {
+            return Err(StartTurnsError::UnplacedSquadUnits);
+        }
+
+        let placement_order = self.placed_units().map(|(unit, _)| unit);
+        let timeline = Timeline::start(placement_order, &self.units);
+        let first = timeline.active();
+        self.timeline = Some(timeline);
+        Ok(first)
+    }
+
+    /// The turn of the unit that acts now, or `None` while placing or if no unit can act.
+    #[must_use]
+    pub fn active_turn(&self) -> Option<Turn> {
+        self.timeline.as_ref().and_then(Timeline::active)
+    }
+
+    /// The unit's charge time on the timeline, or `None` while placing.
+    #[must_use]
+    pub fn charge_time(&self, id: BattleUnitId) -> Option<u32> {
+        self.timeline.as_ref()?.charge_time(id)
+    }
+
+    /// The units whose turns come next, starting with the active unit, without changing the battle.
+    ///
+    /// Assumes every unit ends its turn with the action points it has: the active unit with what it
+    /// has left, everyone else with all of theirs. A unit can appear more than once. Empty while placing.
+    #[must_use]
+    pub fn upcoming_turns(&self, count: usize) -> Vec<BattleUnitId> {
+        self.timeline
+            .as_ref()
+            .map(|timeline| timeline.upcoming(count, &self.units))
+            .unwrap_or_default()
+    }
+
+    /// Ends the turn of the active unit `id` and starts the next unit's turn, which is returned.
+    /// See [END_TURN_COST] and [CHARGE_PER_UNSPENT_ACTION_POINT] for what ending a turn costs.
+    ///
+    /// Nothing changes if ending fails.
+    pub fn end_turn(&mut self, id: BattleUnitId) -> Result<Option<Turn>, EndTurnError> {
+        self.timeline
+            .as_mut()
+            .ok_or(EndTurnError::TurnsNotStarted)?
+            .end_turn(id, &self.units)
     }
 }
 
@@ -240,6 +329,26 @@ impl Display for BattleStartError {
 
 impl std::error::Error for BattleStartError {}
 
+/// Why the turns of a battle could not be started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartTurnsError {
+    /// Some squad units are not placed yet.
+    UnplacedSquadUnits,
+    /// The turns have started already.
+    AlreadyStarted,
+}
+
+impl Display for StartTurnsError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnplacedSquadUnits => write!(f, "not every squad unit is placed yet"),
+            Self::AlreadyStarted => write!(f, "the turns have started already"),
+        }
+    }
+}
+
+impl std::error::Error for StartTurnsError {}
+
 /// Why a unit could not be placed or removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlacementError {
@@ -255,6 +364,8 @@ pub enum PlacementError {
     NotAPlayerSpawnPosition,
     /// Another unit stands on the tile.
     Occupied(BattleUnitId),
+    /// The turns have started, so units cannot be placed or removed anymore.
+    PlacementOver,
 }
 
 impl Display for PlacementError {
@@ -266,6 +377,7 @@ impl Display for PlacementError {
             Self::NotPlaced => write!(f, "the unit is not placed"),
             Self::NotAPlayerSpawnPosition => write!(f, "the tile is not a player spawn position"),
             Self::Occupied(unit) => write!(f, "unit {unit:?} already stands on the tile"),
+            Self::PlacementOver => write!(f, "the placement is over"),
         }
     }
 }
@@ -275,8 +387,9 @@ impl std::error::Error for PlacementError {}
 #[cfg(test)]
 mod tests {
     use super::{
-        Battle, BattleStartError, BattleUnitId, ENEMY_MONSTER, MAX_ENEMIES, MIN_ENEMIES,
-        PlacementError,
+        ACTION_POINTS_PER_TURN, Battle, BattlePhase, BattleStartError, BattleUnitId, ENEMY_MONSTER,
+        EndTurnError, MAX_ENEMIES, MIN_ENEMIES, PlacementError, StartTurnsError, TURN_THRESHOLD,
+        Turn,
     };
     use crate::random::FixedRandom;
     use crate::unit_generation::test_fixtures::TestDefinitions;
@@ -708,5 +821,198 @@ mod tests {
 
         let order: Vec<BattleUnitId> = battle.placed_units().map(|(id, _)| id).collect();
         assert_eq!(vec![enemy, units[1], units[0]], order);
+    }
+
+    /// A battle with one enemy and a squad of two units, both placed: the first one on (0, 0).
+    fn placed_battle() -> Battle {
+        let mut battle = battle(&[(0, 0), (1, 0)], &[(0, 2)], 2);
+        let units = squad_ids(&battle);
+        battle.place(units[0], Hex::new(0, 0)).unwrap();
+        battle.place(units[1], Hex::new(1, 0)).unwrap();
+        battle
+    }
+
+    #[test]
+    fn a_battle_starts_with_the_placement() {
+        let battle = battle(&[(0, 0)], &[(0, 2)], 1);
+
+        assert_eq!(BattlePhase::Placement, battle.phase());
+        assert_eq!(None, battle.active_turn());
+        assert!(battle.upcoming_turns(8).is_empty());
+    }
+
+    #[test]
+    fn turns_cannot_start_before_every_squad_unit_is_placed() {
+        let mut battle = battle(&[(0, 0), (1, 0)], &[(0, 2)], 2);
+        let unit = squad_ids(&battle)[0];
+        battle.place(unit, Hex::new(0, 0)).unwrap();
+
+        assert_eq!(
+            Err(StartTurnsError::UnplacedSquadUnits),
+            battle.start_turns()
+        );
+        assert_eq!(BattlePhase::Placement, battle.phase());
+    }
+
+    #[test]
+    fn starting_the_turns_ends_the_placement_and_starts_the_first_turn() {
+        let mut battle = placed_battle();
+
+        let first = battle.start_turns().unwrap();
+
+        assert_eq!(BattlePhase::Turns, battle.phase());
+        assert!(first.is_some());
+        assert_eq!(first, battle.active_turn());
+    }
+
+    #[test]
+    fn turns_cannot_start_twice() {
+        let mut battle = placed_battle();
+        battle.start_turns().unwrap();
+
+        assert_eq!(Err(StartTurnsError::AlreadyStarted), battle.start_turns());
+    }
+
+    #[test]
+    fn units_cannot_be_placed_or_removed_once_the_turns_started() {
+        let mut battle = battle(&[(0, 0), (1, 0)], &[(0, 2)], 1);
+        let unit = squad_ids(&battle)[0];
+        battle.place(unit, Hex::new(0, 0)).unwrap();
+        battle.start_turns().unwrap();
+
+        assert_eq!(Err(PlacementError::PlacementOver), battle.remove(unit));
+        assert_eq!(
+            Err(PlacementError::PlacementOver),
+            battle.place(unit, Hex::new(1, 0))
+        );
+        assert_eq!(Some(Hex::new(0, 0)), battle.position(unit));
+    }
+
+    #[test]
+    fn every_unit_starts_the_turns_at_the_threshold_plus_its_speed() {
+        let mut battle = placed_battle();
+        battle.start_turns().unwrap();
+
+        for (id, unit) in battle.units() {
+            assert_eq!(
+                Some(TURN_THRESHOLD + unit.unit.stats.speed),
+                battle.charge_time(id)
+            );
+        }
+    }
+
+    #[test]
+    fn every_unit_is_in_the_turn_order() {
+        let mut battle = placed_battle();
+        battle.start_turns().unwrap();
+
+        let upcoming = battle.upcoming_turns(100);
+
+        for (id, _) in battle.units() {
+            assert!(upcoming.contains(&id), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn equally_fast_squad_units_take_turns_in_placement_order() {
+        let unit = squad(1).remove(0);
+        let map = map(vec![spawn_tiles(&[(0, 0), (1, 0)], &[(0, 2)])]);
+        let mut battle = Battle::start(
+            &map,
+            &[unit.clone(), unit],
+            &monsters(),
+            &mut FixedRandom::new([0, 0, 0]),
+        )
+        .unwrap();
+        let units = squad_ids(&battle);
+        battle.place(units[1], Hex::new(0, 0)).unwrap();
+        battle.place(units[0], Hex::new(1, 0)).unwrap();
+
+        battle.start_turns().unwrap();
+
+        assert_eq!(vec![units[1], units[0]], battle.upcoming_turns(2));
+    }
+
+    #[test]
+    fn upcoming_turns_do_not_change_the_battle_and_match_the_turns_then_taken() {
+        let mut battle = placed_battle();
+        battle.start_turns().unwrap();
+        let upcoming = battle.upcoming_turns(8);
+        let taken: Vec<BattleUnitId> = (0..8)
+            .map(|_| {
+                let unit = battle.active_turn().unwrap().unit;
+                battle.end_turn(unit).unwrap();
+                unit
+            })
+            .collect();
+
+        assert_eq!(upcoming, taken);
+    }
+
+    #[test]
+    fn computing_upcoming_turns_leaves_the_battle_as_it_was() {
+        let mut battle = placed_battle();
+        battle.start_turns().unwrap();
+        let before_charge_times: Vec<Option<u32>> = battle
+            .units()
+            .map(|(id, _)| battle.charge_time(id))
+            .collect();
+        let before_turn = battle.active_turn();
+
+        let _ = battle.upcoming_turns(8);
+
+        let after_charge_times: Vec<Option<u32>> = battle
+            .units()
+            .map(|(id, _)| battle.charge_time(id))
+            .collect();
+        assert_eq!(before_charge_times, after_charge_times);
+        assert_eq!(before_turn, battle.active_turn());
+    }
+
+    #[test]
+    fn ending_the_active_units_turn_passes_the_turn_on() {
+        let mut battle = placed_battle();
+        let first = battle.start_turns().unwrap().unwrap();
+        let expected_next = battle.upcoming_turns(2)[1];
+        let charge_time = battle.charge_time(first.unit).unwrap();
+
+        let next = battle.end_turn(first.unit).unwrap();
+
+        assert_eq!(
+            Some(Turn {
+                unit: expected_next,
+                action_points: ACTION_POINTS_PER_TURN
+            }),
+            next
+        );
+        assert_eq!(
+            Some(charge_time - 100 + 10 * ACTION_POINTS_PER_TURN),
+            battle.charge_time(first.unit)
+        );
+    }
+
+    #[test]
+    fn ending_a_turn_while_placing_fails() {
+        let mut battle = placed_battle();
+        let unit = squad_ids(&battle)[0];
+
+        assert_eq!(Err(EndTurnError::TurnsNotStarted), battle.end_turn(unit));
+    }
+
+    #[test]
+    fn ending_the_turn_of_a_unit_that_is_not_active_fails() {
+        let mut battle = placed_battle();
+        let active = battle.start_turns().unwrap().unwrap().unit;
+        let other = battle
+            .units()
+            .map(|(id, _)| id)
+            .find(|id| *id != active)
+            .unwrap();
+
+        assert_eq!(
+            Err(EndTurnError::NotTheActiveUnit(active)),
+            battle.end_turn(other)
+        );
+        assert_eq!(active, battle.active_turn().unwrap().unit);
     }
 }
