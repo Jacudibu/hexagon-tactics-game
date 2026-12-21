@@ -17,7 +17,7 @@
 
 use super::status_effects::ActiveStatusEffect;
 use super::timeline::NotEnoughActionPoints;
-use super::{Battle, BattleUnit, BattleUnitId, TurnError};
+use super::{Battle, BattleOutcome, BattleUnit, BattleUnitId, TurnError};
 use crate::{Condition, Definitions, GameMap, Id, Skill, StatusEffect, TargetShape, TeamId};
 use hexx::Hex;
 use std::fmt::{Display, Formatter};
@@ -136,6 +136,8 @@ pub struct SkillUse {
     /// Every status effect the skill applies, to the units hit that survive, in the order of
     /// [SkillUse::hits].
     pub status_effects: Vec<AppliedStatusEffect>,
+    /// How the battle ends if this use of the skill decides it, or `None` if the battle goes on.
+    pub outcome: Option<BattleOutcome>,
 }
 
 impl BattleUnit {
@@ -256,6 +258,12 @@ impl Battle {
                     })
             })
             .collect();
+        let dying: Vec<BattleUnitId> = hits
+            .iter()
+            .filter(|hit| hit.died)
+            .map(|hit| hit.unit)
+            .collect();
+        let outcome = self.outcome_if_dying(&dying);
 
         Ok(SkillUse {
             skill: skill_id,
@@ -264,6 +272,7 @@ impl Battle {
             action_points,
             hits,
             status_effects,
+            outcome,
         })
     }
 
@@ -275,6 +284,9 @@ impl Battle {
     /// is a [Condition::DealingDamage] for the caster, once per use. The skill's status effects are applied
     /// after that, to the units hit that survive.
     ///
+    /// The battle ends right away once one side has no living units left, even in the middle of the turn,
+    /// see [BattleOutcome]. [SkillUse::outcome] reports it.
+    ///
     /// Nothing changes if using the skill fails.
     pub fn use_skill(
         &mut self,
@@ -284,7 +296,7 @@ impl Battle {
         definitions: SkillDefinitions,
         target: Hex,
     ) -> Result<SkillUse, SkillError> {
-        let skill_use = self.plan_skill(map, id, skill_id, definitions.skills, target)?;
+        let mut skill_use = self.plan_skill(map, id, skill_id, definitions.skills, target)?;
         let status_effects = skill_use
             .status_effects
             .iter()
@@ -324,16 +336,8 @@ impl Battle {
                 unit.apply_status_effect(effect);
             }
         }
+        skill_use.outcome = self.check_outcome();
         Ok(skill_use)
-    }
-
-    /// Why no unit can act now.
-    fn no_turn_error(&self) -> TurnError {
-        if self.timeline.is_some() {
-            TurnError::NoActiveUnit
-        } else {
-            TurnError::TurnsNotStarted
-        }
     }
 
     /// Where the unit `id` stands, and the skill it knows.

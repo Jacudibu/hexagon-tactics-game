@@ -1,6 +1,5 @@
 use crate::AppState;
-use crate::battle::move_animation::UnitsMoving;
-use crate::battle::unit_actions::{SelectedUnitAction, can_select_units};
+use crate::battle::unit_actions::{SelectedUnitAction, UnitSelectability, can_select_units};
 use crate::battle::unit_sprites::UnitEntity;
 use crate::battle::{BattleSystems, TurnEnded, TurnsStarted};
 use crate::map::{CursorOnTile, OnTileClicked};
@@ -23,8 +22,8 @@ use simulation::{Battle, BattleUnitId};
 /// - UI elements can stand in for a unit, see [UnitProxy].
 /// - When a turn starts, its unit is selected. Choosing an action selects it again, in case another
 ///   unit was selected in the meantime.
-/// - Clicks do not select while an action is chosen for the active unit or while a unit is moving,
-///   see [can_select_units]. Hovering always works.
+/// - Clicks do not select while an action is chosen for the active unit, while a unit is moving or once the
+///   battle has ended, see [can_select_units]. Hovering always works, as long as the pointer reaches the map.
 ///
 /// Nothing here knows about placing units, so other features, such as choosing targets, can build on it.
 pub(super) struct UnitSelectionPlugin;
@@ -183,13 +182,12 @@ fn select_proxied_unit(
     proxies: Query<&UnitProxy>,
     units: Query<(Entity, &UnitEntity)>,
     selected: Query<Entity, With<Selected>>,
-    action: Option<Res<State<SelectedUnitAction>>>,
-    moving: UnitsMoving,
+    selectability: UnitSelectability,
 ) {
     let Ok(proxy) = proxies.get(activate.entity) else {
         return;
     };
-    if !can_select_units(action, moving) {
+    if !selectability.allowed() {
         return;
     }
     let target = unit_entity(&units, proxy.unit);
